@@ -299,7 +299,7 @@
                 </div>
                 
                 <div class="flex flex-wrap items-center gap-3 w-full md:w-auto">
-                    <input type="month" id="mese-calendario" class="hidden border p-2 rounded-lg text-sm font-bold" onchange="caricaTurni()">
+                    <input type="month" id="mese-calendario" class="border p-2 rounded-lg text-sm font-bold bg-gray-50" onchange="caricaTurni()">
                     <select id="filtro-reparto" onchange="caricaTurni()" class="border p-2 rounded-lg text-sm bg-gray-50">
                         <option value="Tutti">🔍 Tutti i Reparti</option>
                     </select>
@@ -1655,7 +1655,6 @@
                 
                 document.getElementById('lista-turni').classList.remove('hidden');
                 document.getElementById('calendario-turni').classList.add('hidden');
-                document.getElementById('mese-calendario').classList.add('hidden');
             } else {
                 btnCal.classList.replace('text-gray-500', 'bg-white');
                 btnCal.classList.add('shadow-sm');
@@ -1664,7 +1663,6 @@
                 
                 document.getElementById('lista-turni').classList.add('hidden');
                 document.getElementById('calendario-turni').classList.remove('hidden');
-                document.getElementById('mese-calendario').classList.remove('hidden');
             }
             caricaTurni();
         };
@@ -1695,21 +1693,28 @@
             const lista = document.getElementById('lista-turni');
             lista.innerHTML = ''; 
 
-            // La vista Lista mostra i turni da oggi fino all'ultimo giorno del mese corrente
             const adesso = new Date();
             const annoOggi = adesso.getFullYear();
             const meseOggi = String(adesso.getMonth() + 1).padStart(2, '0');
             const giornoOggi = String(adesso.getDate()).padStart(2, '0');
             const oggiLocalStr = `${annoOggi}-${meseOggi}-${giornoOggi}`;
             const meseLocalStr = `${annoOggi}-${meseOggi}`;
+            const meseSelezionato = document.getElementById('mese-calendario').value || meseLocalStr;
 
             const turniLista = turniFiltrati.filter(turno => {
                 if (!turno.giorno) return false;
-                return turno.giorno.startsWith(meseLocalStr) && turno.giorno >= oggiLocalStr;
+                if (!turno.giorno.startsWith(meseSelezionato)) return false;
+                if (meseSelezionato === meseLocalStr) {
+                    return turno.giorno >= oggiLocalStr;
+                }
+                return true;
             });
 
             if (turniLista.length === 0) {
-                return lista.innerHTML = `<div class="text-center text-gray-500 py-8 bg-gray-50 rounded-xl border border-dashed">Nessun turno in programma da oggi fino a fine mese.</div>`;
+                const msgVuoto = meseSelezionato === meseLocalStr
+                    ? 'Nessun turno in programma da oggi fino a fine mese.'
+                    : 'Nessun turno in programma per il mese selezionato.';
+                return lista.innerHTML = `<div class="text-center text-gray-500 py-8 bg-gray-50 rounded-xl border border-dashed">${msgVuoto}</div>`;
             }
 
             turniLista.forEach(turno => {
