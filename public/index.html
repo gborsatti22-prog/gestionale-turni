@@ -23,11 +23,14 @@
         <h2 id="header-business" class="text-2xl font-bold flex items-center gap-2">Gestionale Turni 🍔🛵</h2>
 
         <!-- LOGIN DIRETTO EMAIL + PASSWORD -->
-        <form id="form-login" class="flex flex-col md:flex-row gap-2.5 w-full md:w-auto items-center">
-            <input type="email" id="login-email" placeholder="Email" autocomplete="username" required class="text-gray-900 p-2 rounded-lg border-0 w-full md:w-56 outline-none">
-            <input type="password" id="login-password" placeholder="Password" autocomplete="current-password" required class="text-gray-900 p-2 rounded-lg border-0 w-full md:w-44 outline-none">
-            <button type="submit" id="btn-login" class="bg-blue-500 hover:bg-blue-600 transition text-white px-5 py-2 rounded-lg font-bold w-full md:w-auto">Accedi</button>
-        </form>
+        <div id="box-login" class="flex flex-col items-end w-full md:w-auto gap-1.5">
+            <form id="form-login" class="flex flex-col md:flex-row gap-2.5 w-full md:w-auto items-center">
+                <input type="email" id="login-email" placeholder="Email" autocomplete="username" required class="text-gray-900 p-2 rounded-lg border-0 w-full md:w-56 outline-none">
+                <input type="password" id="login-password" placeholder="Password" autocomplete="current-password" required class="text-gray-900 p-2 rounded-lg border-0 w-full md:w-44 outline-none">
+                <button type="submit" id="btn-login" class="bg-blue-500 hover:bg-blue-600 transition text-white px-5 py-2 rounded-lg font-bold w-full md:w-auto">Accedi</button>
+            </form>
+            <button type="button" onclick="richiediResetPassword()" class="text-xs text-blue-300 hover:text-white underline">Password dimenticata?</button>
+        </div>
 
         <!-- BARRA UTENTE LOGGATO -->
         <div id="user-info" class="hidden flex-col md:flex-row items-center gap-2 w-full md:w-auto flex-wrap justify-end">
@@ -313,6 +316,28 @@
         </div>
     </div>
 
+    <!-- MODALE ATTIVAZIONE INVITO / IMPOSTA NUOVA PASSWORD DA LINK EMAIL -->
+    <div id="modal-imposta-password-token" class="hidden fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-xl shadow-xl max-w-md w-full p-6 border-t-4 border-emerald-600">
+            <h3 id="titolo-modal-token" class="text-lg font-bold text-gray-900 mb-1">✅ Attiva Account e Imposta Password</h3>
+            <p class="text-sm text-gray-600 mb-4">Scegli la tua password personale (minimo 8 caratteri) per completare l'attivazione ed entrare subito.</p>
+            <form id="form-imposta-password-token" class="space-y-3">
+                <div>
+                    <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Nuova Password *</label>
+                    <input type="password" id="token-nuova-password" minlength="8" required placeholder="Almeno 8 caratteri" class="w-full border p-2.5 rounded-lg">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Conferma Password *</label>
+                    <input type="password" id="token-conferma-password" minlength="8" required placeholder="Ripeti la password" class="w-full border p-2.5 rounded-lg">
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="chiudiModalToken()" class="px-4 py-2 rounded-lg bg-gray-200 font-bold text-sm">Annulla</button>
+                    <button type="submit" class="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm">Salva ed Entra</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- FOOTER LEGALE OBBLIGATORIO (ART. 35 DPR 633/1972 & ART. 7 D.LGS. 70/2003) -->
     <footer class="mt-10 pt-4 border-t border-gray-300 text-center text-xs text-gray-500 space-y-1">
         <div>
@@ -335,6 +360,7 @@
         let listaRepartiGlobal = [];
         let vistaAttuale = 'lista';
         let utenteInModificaCompitiId = null;
+        let tokenEmailCorrente = null;
 
         let ccnlAttivoInfo = { codice: 'fipe', nome: 'CCNL Pubblici Esercizi / Ristorazione (FIPE)', fasciaNotturna: '24:00 - 06:00', riposoMinimoOre: 11, santo_patrono: '' };
         let ultimeStatisticheMensili = { mese: '', ccnl_info: ccnlAttivoInfo, riepilogo: [], dettaglio_turni: [] };
@@ -360,8 +386,21 @@
             return fetch(url, { credentials: 'same-origin', ...options });
         }
 
-        // Ripristino automatico sessione da cookie HttpOnly
+        // Controllo link invito/reset nell'URL + ripristino sessione da cookie HttpOnly
         window.addEventListener('DOMContentLoaded', async () => {
+            const params = new URLSearchParams(window.location.search);
+            const inviteTok = params.get('invite_token');
+            const resetTok = params.get('reset_token');
+
+            if (inviteTok || resetTok) {
+                tokenEmailCorrente = inviteTok || resetTok;
+                document.getElementById('titolo-modal-token').textContent = inviteTok
+                    ? '✅ Attiva Account e Imposta Password'
+                    : '🔑 Reimposta Nuova Password';
+                document.getElementById('modal-imposta-password-token').classList.remove('hidden');
+                return;
+            }
+
             try {
                 const res = await apiFetch('/api/me');
                 if (res.ok) {
@@ -373,9 +412,50 @@
             } catch {}
         });
 
+        window.chiudiModalToken = function() {
+            tokenEmailCorrente = null;
+            document.getElementById('modal-imposta-password-token').classList.add('hidden');
+            window.history.replaceState({}, document.title, '/');
+        };
+
+        document.getElementById('form-imposta-password-token').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const p1 = document.getElementById('token-nuova-password').value;
+            const p2 = document.getElementById('token-conferma-password').value;
+            if (p1.length < 8) return alert("La password deve avere almeno 8 caratteri.");
+            if (p1 !== p2) return alert("Le due password non coincidono.");
+
+            const res = await apiFetch('/api/reimposta-password', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token: tokenEmailCorrente, nuova_password: p1 })
+            });
+            const data = await res.json();
+            if (data.success && data.utente) {
+                e.target.reset();
+                chiudiModalToken();
+                alert("✅ Password salvata con successo! Benvenuto.");
+                inizializzaSessioneUI(data.utente);
+            } else {
+                alert(data.message || "Il link è scaduto o non valido. Chiedi un nuovo invito.");
+            }
+        });
+
+        window.richiediResetPassword = async function() {
+            const email = prompt("Inserisci l'indirizzo email del tuo account per ricevere il link di reset password:", document.getElementById('login-email').value || '');
+            if (!email || !email.trim()) return;
+            const res = await apiFetch('/api/password-dimenticata', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email: email.trim() })
+            });
+            const data = await res.json();
+            alert(data.message || "Controlla la tua casella email (anche nella cartella Spam).");
+        };
+
         function inizializzaSessioneUI(utente) {
             utenteLoggato = utente;
-            document.getElementById('form-login').classList.add('hidden');
+            document.getElementById('box-login').classList.add('hidden');
             document.getElementById('user-info').classList.remove('hidden');
             document.getElementById('user-info').classList.add('flex');
             document.getElementById('nome-loggato').innerHTML = `Ciao, <strong>${utenteLoggato.nome}</strong>`;
@@ -415,7 +495,7 @@
             document.getElementById('contenuto-app').classList.add('hidden');
             document.getElementById('user-info').classList.add('hidden');
             document.getElementById('user-info').classList.remove('flex');
-            document.getElementById('form-login').classList.remove('hidden');
+            document.getElementById('box-login').classList.remove('hidden');
             document.getElementById('header-business').textContent = 'Gestionale Turni 🍔🛵';
             document.getElementById('page-title').textContent = 'Gestionale Turni';
         };
@@ -537,7 +617,12 @@
                 })
             });
             const data = await res.json();
-            if (data.success) { e.target.reset(); caricaAziendeSuperAdmin(); }
+            if (data.success) {
+                e.target.reset();
+                caricaAziendeSuperAdmin();
+                if (data.emailSent) alert("✅ Attività creata ed email di attivazione inviata al Titolare!");
+                else if (data.emailError) alert(`⚠️ Attività creata, ma l'email non è partita:\n${data.emailError}`);
+            }
             else alert(data.message || "Errore.");
         });
 
@@ -704,15 +789,23 @@
                 tab.innerHTML = '';
                 utenti.forEach(u => {
                     const compiti = parseCompiti(u.reparto);
+                    const isLocal = u.email && u.email.endsWith('.local');
+                    const statoBadge = isLocal
+                        ? `<span class="text-[10px] bg-gray-200 text-gray-700 px-1.5 py-0.5 rounded font-bold">Vecchio account</span>`
+                        : (u.email_verificata === false
+                            ? `<span class="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-bold">⏳ Da attivare</span>`
+                            : `<span class="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-bold">✅ Attivo</span>`);
+
                     if (u.ruolo !== 'manager') selDip.innerHTML += `<option value="${u.id}" data-reparto="${u.reparto || ''}">${u.nome} (${compiti.join(', ') || '-'})</option>`;
                     tab.innerHTML += `
                         <tr class="border-b">
                             <td class="p-2">
-                                <div class="font-semibold">${u.nome} <span class="text-xs text-gray-500">(${u.ruolo})</span></div>
+                                <div class="font-semibold flex items-center gap-1.5 flex-wrap">${u.nome} <span class="text-xs text-gray-500">(${u.ruolo})</span> ${u.email ? statoBadge : ''}</div>
                                 ${u.email ? `<div class="text-[11px] font-mono text-gray-500">${u.email}</div>` : ''}
                             </td>
                             <td class="p-2 text-right whitespace-nowrap">
-                                <button type="button" onclick="apriModalCompiti(${u.id})" class="bg-blue-100 text-blue-800 text-xs font-bold px-2 py-1 rounded mr-1">✏️ Modifica</button>
+                                ${u.email && !isLocal ? `<button type="button" onclick="reinviaInvitoUtente(${u.id})" class="bg-emerald-100 hover:bg-emerald-200 text-emerald-900 text-xs font-bold px-2 py-1 rounded mr-1">📧 Invita</button>` : ''}
+                                <button type="button" onclick="apriModalCompiti(${u.id})" class="bg-blue-100 hover:bg-blue-200 text-blue-800 text-xs font-bold px-2 py-1 rounded mr-1">✏️ Modifica</button>
                                 ${u.id !== utenteLoggato?.id ? `<button type="button" onclick="eliminaUtente(${u.id})" class="text-red-500">🗑️</button>` : ''}
                             </td>
                         </tr>`;
@@ -720,6 +813,18 @@
                 if (utenteLoggato?.ruolo === 'manager') caricaStatisticheMensili();
             });
         }
+
+        window.reinviaInvitoUtente = async function(utenteId) {
+            const u = listaUtentiGlobal.find(x => x.id === utenteId);
+            if (!u) return;
+            const res = await apiFetch(`/api/utenti/${utenteId}/reinvia-invito`, { method: 'POST' });
+            const data = await res.json();
+            if (data.success && data.sent) {
+                alert(`✅ Email di attivazione inviata a ${u.email}! (Chiedi di controllare anche nello Spam).`);
+            } else {
+                alert(`❌ Invio non riuscito per ${u.email}:\n${data.error || data.message || 'Errore sconosciuto'}`);
+            }
+        };
 
         window.apriModalCompiti = function(utenteId) {
             const u = listaUtentiGlobal.find(x => x.id === utenteId);
@@ -742,7 +847,19 @@
                 method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reparti, email })
             });
             const data = await res.json();
-            if (data.success) { chiudiModalCompiti(); caricaUtenti(); } else alert(data.message || "Errore.");
+            if (data.success) {
+                chiudiModalCompiti();
+                caricaUtenti();
+                if (data.emailAttempted) {
+                    if (data.emailSent) {
+                        alert(`✅ Modifiche salvate ed email di attivazione inviata a ${email}!`);
+                    } else {
+                        alert(`⚠️ Modifiche salvate, ma l'invio email è fallito:\n${data.emailError || 'Controlla le variabili email su Render.'}`);
+                    }
+                }
+            } else {
+                alert(data.message || "Errore.");
+            }
         };
 
         function caricaVeicoli() {
@@ -831,14 +948,22 @@
         document.getElementById('form-nuovo-utente').addEventListener('submit', async e => {
             e.preventDefault();
             const ruolo = document.getElementById('nuovo-ruolo').value;
+            const emailVal = document.getElementById('nuova-email').value;
             const reparti = Array.from(document.querySelectorAll('input[name="nuovo-reparto-item"]:checked')).map(c => c.value);
             if (ruolo !== 'manager' && !reparti.length) return alert("Seleziona almeno un compito.");
             const res = await apiFetch('/api/utenti', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ nome: document.getElementById('nuovo-nome').value, email: document.getElementById('nuova-email').value, ruolo, reparti: ruolo === 'manager' ? ['Tutti'] : reparti, password: document.getElementById('nuova-password').value })
+                body: JSON.stringify({ nome: document.getElementById('nuovo-nome').value, email: emailVal, ruolo, reparti: ruolo === 'manager' ? ['Tutti'] : reparti, password: document.getElementById('nuova-password').value })
             });
             const data = await res.json();
-            if (data.success) { caricaUtenti(); e.target.reset(); } else alert(data.message || "Errore.");
+            if (data.success) {
+                caricaUtenti();
+                e.target.reset();
+                if (data.emailSent) alert(`✅ Dipendente creato ed email di attivazione inviata a ${emailVal}!`);
+                else if (data.emailError) alert(`⚠️ Dipendente creato, ma l'invio email è fallito:\n${data.emailError}`);
+            } else {
+                alert(data.message || "Errore.");
+            }
         });
 
         document.getElementById('form-nuovo-veicolo').addEventListener('submit', e => {
