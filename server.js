@@ -3,6 +3,7 @@ const { Pool } = require('pg');
 const crypto = require('crypto');
 const cors = require('cors');
 const webpush = require('web-push');
+const nodemailer = require('nodemailer');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -20,6 +21,58 @@ if (IS_PROD && (!SUPERADMIN_EMAIL || !SUPERADMIN_PASS || RAW_AUTH_SECRET.length 
 
 const AUTH_SECRET = Buffer.from(RAW_AUTH_SECRET, 'utf8');
 const SESSION_COOKIE_NAME = 'gt_session';
+
+// --- CONFIGURAZIONE EMAIL TRANSAZIONALI (GMAIL SMTP GRATUITO) ---
+const SMTP_USER = (process.env.SMTP_USER || '').trim().toLowerCase();
+const SMTP_PASS = (process.env.SMTP_PASS || '').replace(/\s+/g, '');
+const SMTP_FROM_NAME = (process.env.SMTP_FROM_NAME || 'Gestionale Turni').trim();
+const EMAIL_ENABLED = Boolean(SMTP_USER && SMTP_PASS);
+const CONFIGURED_APP_URL = (process.env.APP_URL || (process.env.ALLOWED_ORIGIN || '').split(',')[0] || '').trim().replace(/\/$/, '');
+
+const mailTransporter = EMAIL_ENABLED
+    ? nodemailer.createTransport({
+          host: 'smtp.gmail.com',
+          port: 465,
+          secure: true,
+          auth: {
+              user: SMTP_USER,
+              pass: SMTP_PASS
+          }
+      })
+    : null;
+
+if (EMAIL_ENABLED) {
+    console.log(`📧 Gmail SMTP configurato per ${SMTP_USER}`);
+} else {
+    console.warn("⚠️ Gmail SMTP non configurato: imposta SMTP_USER e SMTP_PASS per inviare email reali.");
+}
+
+function getBaseAppUrl(req) {
+    if (CONFIGURED_APP_URL) return CONFIGURED_APP_URL;
+    const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+    const host = req.get('host');
+    return `${proto}://${host}`;
+}
+
+async function inviaEmailTransazionale({ to, subject, html }) {
+    if (!EMAIL_ENABLED || !mailTransporter) {
+        console.log(`📧 [SIMULAZIONE EMAIL - Imposta SMTP_USER e SMTP_PASS] A: ${to} | Oggetto: ${subject}\n${html}`);
+        return { sent: false, simulated: true };
+    }
+
+    try {
+        await mailTransporter.sendMail({
+            from: `"${SMTP_FROM_NAME.replace(/"/g, '')}" <${SMTP_USER}>`,
+            to,
+            subject,
+            html
+        });
+        return { sent: true };
+    } catch (err) {
+        console.error("❌ Errore invio email Gmail SMTP:", err.message);
+        return { sent: false, error: err.message };
+    }
+}
 
 const VAPID_PUBLIC_KEY = (process.env.VAPID_PUBLIC_KEY || '').trim();
 const VAPID_PRIVATE_KEY = (process.env.VAPID_PRIVATE_KEY || '').trim();
@@ -158,7 +211,7 @@ function clearSessionCookie(res) {
     });
 }
 
-// --- RATE LIMITER PER LOGIN ---
+// --- RATE LIMITER PER ENDPOINT PUBBLICI AUTH ---
 const authAttempts = new Map();
 function checkRateLimit(req, res, next) {
     const ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
@@ -251,8 +304,17 @@ async function creaTabelle() {
             ruolo TEXT,
             reparto TEXT,
             password TEXT,
+            email_verificata BOOLEAN DEFAULT TRUE,
             token_version INTEGER DEFAULT 1,
             azienda_id INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS email_tokens (
+            id SERIAL PRIMARY KEY,
+            utente_id INTEGER NOT NULL,
+            token_hash TEXT UNIQUE NOT NULL,
+            tipo TEXT NOT NULL,
+            scadenza TIMESTAMPTZ NOT NULL,
+            creato_il TIMESTAMPTZ DEFAULT NOW()
         );
         CREATE TABLE IF NOT EXISTS veicoli (id SERIAL PRIMARY KEY, nome TEXT, tipo TEXT, azienda_id INTEGER);
         CREATE TABLE IF NOT EXISTS turni (
@@ -278,12 +340,14 @@ async function creaTabelle() {
         ALTER TABLE impostazioni ADD COLUMN IF NOT EXISTS ccnl TEXT DEFAULT 'fipe';
         ALTER TABLE impostazioni ADD COLUMN IF NOT EXISTS santo_patrono TEXT DEFAULT '';
         ALTER TABLE utenti ADD COLUMN IF NOT EXISTS email TEXT;
+        ALTER TABLE utenti ADD COLUMN IF NOT EXISTS email_verificata BOOLEAN DEFAULT TRUE;
         ALTER TABLE utenti ADD COLUMN IF NOT EXISTS token_version INTEGER DEFAULT 1;
 
         CREATE INDEX IF NOT EXISTS idx_impostazioni_azienda ON impostazioni(azienda_id);
         CREATE INDEX IF NOT EXISTS idx_reparti_azienda ON reparti(azienda_id);
         CREATE INDEX IF NOT EXISTS idx_utenti_azienda ON utenti(azienda_id);
         CREATE UNIQUE INDEX IF NOT EXISTS idx_utenti_email_unique ON utenti(LOWER(email));
+        CREATE INDEX IF NOT EXISTS idx_email_tokens_utente ON email_tokens(utente_id);
         CREATE INDEX IF NOT EXISTS idx_veicoli_azienda ON veicoli(azienda_id);
         CREATE INDEX IF NOT EXISTS idx_turni_azienda_giorno ON turni(azienda_id, giorno);
         CREATE INDEX IF NOT EXISTS idx_turni_utente ON turni(utente_id);
@@ -294,15 +358,56 @@ async function creaTabelle() {
 }
 
 async function migraUtentiEsistenti() {
-    // Assegna un'email provvisoria univoca agli utenti già presenti senza email
     const res = await pool.query("SELECT id, azienda_id FROM utenti WHERE email IS NULL OR TRIM(email) = ''");
     for (const u of res.rows) {
         const emailProvvisoria = `u${u.id}@locale${u.azienda_id || 1}.local`;
-        await pool.query("UPDATE utenti SET email = $1, token_version = COALESCE(token_version, 1) WHERE id = $2", [emailProvvisoria, u.id]);
+        await pool.query(
+            "UPDATE utenti SET email = $1, email_verificata = TRUE, token_version = COALESCE(token_version, 1) WHERE id = $2",
+            [emailProvvisoria, u.id]
+        );
     }
+    await pool.query("UPDATE utenti SET email_verificata = TRUE WHERE email_verificata IS NULL");
     if (res.rows.length > 0) {
-        console.log(`✅ Migrati ${res.rows.length} utenti esistenti con email provvisoria (u<id>@locale<azienda>.local).`);
+        console.log(`✅ Migrati ${res.rows.length} utenti esistenti con email provvisoria.`);
     }
+}
+
+// --- HELPER TOKEN & EMAIL INVITO / RESET PASSWORD ---
+async function generaTokenEmail(utenteId, tipo, durataMinuti = 60) {
+    await pool.query("DELETE FROM email_tokens WHERE utente_id = $1 AND tipo = $2", [utenteId, tipo]);
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const scadenza = new Date(Date.now() + durataMinuti * 60 * 1000);
+    await pool.query(
+        "INSERT INTO email_tokens (utente_id, token_hash, tipo, scadenza) VALUES ($1, $2, $3, $4)",
+        [utenteId, tokenHash, tipo, scadenza]
+    );
+    return rawToken;
+}
+
+async function inviaEmailInvitoAttivazione(req, { utenteId, nome, email, nomeLocale, hasInitialPassword }) {
+    const token = await generaTokenEmail(utenteId, 'invito', 48 * 60); // 48 ore
+    const link = `${getBaseAppUrl(req)}/?invite_token=${token}`;
+    const testoAzione = hasInitialPassword
+        ? "Conferma la tua email e imposta la tua password personale cliccando sul pulsante qui sotto:"
+        : "Sei stato aggiunto al team. Attiva il tuo account e scegli la tua password personale cliccando sul pulsante qui sotto:";
+
+    return inviaEmailTransazionale({
+        to: email,
+        subject: `Attiva il tuo account — ${nomeLocale || 'Gestionale Turni'}`,
+        html: `
+            <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; color: #1f2937;">
+                <h2 style="color: #111827;">Ciao ${nome || 'Utente'},</h2>
+                <p>${testoAzione}</p>
+                <p style="margin: 24px 0;">
+                    <a href="${link}" style="background-color: #2563eb; color: #ffffff; padding: 12px 20px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;">
+                        ✅ Attiva Account e Imposta Password
+                    </a>
+                </p>
+                <p style="font-size: 12px; color: #6b7280;">Il link è valido per 48 ore. Se non riesci a cliccare il pulsante, copia questo indirizzo nel browser:<br>${link}</p>
+            </div>
+        `
+    });
 }
 
 function parseCompitiList(repartoStr) {
@@ -573,7 +678,7 @@ async function verificaConflittiTurni(aziendaId, candidati, excludeTurnoId = nul
 // --- HEALTHCHECK ---
 app.get('/ping', (req, res) => res.status(200).send('OK'));
 
-// --- AUTENTICAZIONE: LOGIN, SESSIONE (/api/me) E LOGOUT ---
+// --- AUTENTICAZIONE PUBBLICA: LOGIN, RESET PASSWORD, ATTIVAZIONE INVITO ---
 app.post('/api/login', checkRateLimit, async (req, res) => {
     try {
         const email = normalizzaEmail(req.body.email);
@@ -599,9 +704,9 @@ app.post('/api/login', checkRateLimit, async (req, res) => {
             });
         }
 
-        // 2. Accesso Utente Aziendale (Manager o Staff)
+        // 2. Accesso Utente Aziendale
         const result = await pool.query(
-            "SELECT id, nome, email, ruolo, reparto, password, token_version, azienda_id FROM utenti WHERE LOWER(email) = $1 LIMIT 1",
+            "SELECT id, nome, email, ruolo, reparto, password, email_verificata, token_version, azienda_id FROM utenti WHERE LOWER(email) = $1 LIMIT 1",
             [email]
         );
         if (result.rows.length === 0) {
@@ -612,6 +717,14 @@ app.post('/api/login', checkRateLimit, async (req, res) => {
         const checkPass = verifyPassword(password, userRow.password);
         if (!checkPass.valid) {
             return res.status(401).json({ success: false, message: "Credenziali non valide." });
+        }
+
+        if (EMAIL_ENABLED && userRow.email_verificata === false) {
+            return res.status(403).json({
+                success: false,
+                needsVerification: true,
+                message: "Account non ancora attivato: controlla la tua casella email e clicca sul link di attivazione."
+            });
         }
 
         if (checkPass.needsUpgrade) {
@@ -644,6 +757,143 @@ app.post('/api/login', checkRateLimit, async (req, res) => {
     }
 });
 
+app.post('/api/password-dimenticata', checkRateLimit, async (req, res) => {
+    try {
+        const email = normalizzaEmail(req.body.email);
+        const msgGenerico = "Se l'indirizzo email è registrato, riceverai entro pochi minuti un link per reimpostare la password.";
+
+        if (!isValidEmail(email)) {
+            return res.json({ success: true, message: msgGenerico });
+        }
+
+        const uRes = await pool.query("SELECT id, nome, email FROM utenti WHERE LOWER(email) = $1 LIMIT 1", [email]);
+        if (uRes.rows.length > 0) {
+            const u = uRes.rows[0];
+            const token = await generaTokenEmail(u.id, 'reset_password', 60); // 60 minuti
+            const link = `${getBaseAppUrl(req)}/?reset_token=${token}`;
+
+            await inviaEmailTransazionale({
+                to: u.email,
+                subject: "Reimposta la tua password — Gestionale Turni",
+                html: `
+                    <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; color: #1f2937;">
+                        <h2 style="color: #111827;">Ciao ${u.nome || 'Utente'},</h2>
+                        <p>Abbiamo ricevuto una richiesta per reimpostare la password del tuo account.</p>
+                        <p style="margin: 24px 0;">
+                            <a href="${link}" style="background-color: #2563eb; color: #ffffff; padding: 12px 20px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;">
+                                🔑 Scegli Nuova Password
+                            </a>
+                        </p>
+                        <p style="font-size: 12px; color: #6b7280;">Il link scade tra 60 minuti. Se non hai richiesto tu il reset, ignora questa email: la tua password attuale resterà invariata.<br><br>Link diretto: ${link}</p>
+                    </div>
+                `
+            });
+        }
+
+        res.json({ success: true, message: msgGenerico });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/api/reinvia-verifica', checkRateLimit, async (req, res) => {
+    try {
+        const email = normalizzaEmail(req.body.email);
+        const msgGenerico = "Se l'account è in attesa di attivazione, abbiamo inviato un nuovo link alla tua casella email.";
+        if (!isValidEmail(email)) return res.json({ success: true, message: msgGenerico });
+
+        const uRes = await pool.query(
+            `SELECT u.id, u.nome, u.email, u.email_verificata, a.nome_locale
+             FROM utenti u LEFT JOIN aziende a ON a.id = u.azienda_id
+             WHERE LOWER(u.email) = $1 LIMIT 1`,
+            [email]
+        );
+        if (uRes.rows.length > 0 && uRes.rows[0].email_verificata === false) {
+            const u = uRes.rows[0];
+            await inviaEmailInvitoAttivazione(req, {
+                utenteId: u.id,
+                nome: u.nome,
+                email: u.email,
+                nomeLocale: u.nome_locale,
+                hasInitialPassword: false
+            });
+        }
+        res.json({ success: true, message: msgGenerico });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/api/reimposta-password', checkRateLimit, async (req, res) => {
+    const client = await pool.connect();
+    try {
+        const token = String(req.body.token || '').trim();
+        const nuovaPassword = String(req.body.nuova_password || '');
+
+        if (!token) return res.status(400).json({ success: false, message: "Token mancante." });
+        if (nuovaPassword.length < 8) return res.status(400).json({ success: false, message: "La password deve avere almeno 8 caratteri." });
+
+        const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+
+        await client.query('BEGIN');
+        const tokRes = await client.query(
+            "SELECT id, utente_id FROM email_tokens WHERE token_hash = $1 AND scadenza > NOW() LIMIT 1",
+            [tokenHash]
+        );
+        if (tokRes.rows.length === 0) {
+            await client.query('ROLLBACK');
+            return res.status(400).json({ success: false, message: "Il link è scaduto o è già stato utilizzato." });
+        }
+
+        const utenteId = tokRes.rows[0].utente_id;
+        const uRes = await client.query(
+            "SELECT id, nome, email, ruolo, reparto, token_version, azienda_id FROM utenti WHERE id = $1 LIMIT 1",
+            [utenteId]
+        );
+        if (uRes.rows.length === 0) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ success: false, message: "Utente non trovato." });
+        }
+
+        const userRow = uRes.rows[0];
+        const nextVersion = Number(userRow.token_version || 1) + 1;
+
+        await client.query(
+            "UPDATE utenti SET password = $1, email_verificata = TRUE, token_version = $2 WHERE id = $3",
+            [hashPassword(nuovaPassword), nextVersion, utenteId]
+        );
+        await client.query("DELETE FROM email_tokens WHERE utente_id = $1", [utenteId]);
+        await client.query('COMMIT');
+
+        const maxAgeMs = 30 * 24 * 60 * 60 * 1000;
+        setSessionCookie(res, {
+            uid: userRow.id,
+            aid: userRow.azienda_id,
+            ruolo: userRow.ruolo,
+            tv: nextVersion,
+            exp: Date.now() + maxAgeMs
+        }, maxAgeMs);
+
+        res.json({
+            success: true,
+            utente: {
+                id: userRow.id,
+                nome: userRow.nome,
+                email: userRow.email,
+                ruolo: userRow.ruolo,
+                reparto: userRow.reparto,
+                azienda_id: userRow.azienda_id,
+                isSuperAdmin: false
+            }
+        });
+    } catch (err) {
+        await client.query('ROLLBACK');
+        res.status(500).json({ error: err.message });
+    } finally {
+        client.release();
+    }
+});
+
 app.post('/api/logout', (req, res) => {
     clearSessionCookie(res);
     res.json({ success: true });
@@ -657,8 +907,10 @@ function requireManager(req, res, next) {
     next();
 }
 
+const PUBLIC_API_PATHS = ['/login', '/logout', '/password-dimenticata', '/reimposta-password', '/reinvia-verifica'];
+
 app.use('/api', async (req, res, next) => {
-    if (req.path === '/login' || req.path === '/logout') return next();
+    if (PUBLIC_API_PATHS.includes(req.path)) return next();
 
     const cookies = parseCookies(req);
     const payload = verifySessionToken(cookies[SESSION_COOKIE_NAME]);
@@ -666,7 +918,6 @@ app.use('/api', async (req, res, next) => {
         return res.status(401).json({ error: "Sessione non valida o scaduta. Effettua l'accesso." });
     }
 
-    // Super Admin
     if (payload.ruolo === 'superadmin') {
         req.user = {
             id: 0,
@@ -685,7 +936,6 @@ app.use('/api', async (req, res, next) => {
         return res.status(403).json({ error: "Accesso negato: privilegi Super Admin richiesti." });
     }
 
-    // Verifica sul DB che l'utente esista ancora e che token_version coincida (revoca immediata)
     try {
         const uRes = await pool.query(
             "SELECT id, nome, email, ruolo, reparto, token_version, azienda_id FROM utenti WHERE id = $1 AND azienda_id = $2 LIMIT 1",
@@ -714,12 +964,10 @@ app.use('/api', async (req, res, next) => {
     }
 });
 
-// Verifica sessione attiva al ricaricamento pagina
 app.get('/api/me', async (req, res) => {
     res.json({ authenticated: true, utente: req.user });
 });
 
-// Cambio password autonomo con revoca immediata altre sessioni
 app.put('/api/me/password', async (req, res) => {
     try {
         if (req.user.isSuperAdmin) {
@@ -837,7 +1085,12 @@ app.post('/api/superadmin/aziende', async (req, res) => {
         if (isNaN(codiceNum) || codiceNum <= 0) return res.json({ success: false, message: "Il codice attività deve essere un numero maggiore di 0." });
         if (!nome_locale || !nome_locale.trim()) return res.json({ success: false, message: "Inserisci il nome dell'attività." });
         if (!isValidEmail(emailClean)) return res.json({ success: false, message: "Inserisci un'email valida per il Titolare." });
-        if (!password_titolare || String(password_titolare).length < 8) return res.json({ success: false, message: "La password del Titolare deve avere almeno 8 caratteri." });
+        if (!EMAIL_ENABLED && (!password_titolare || String(password_titolare).length < 8)) {
+            return res.json({ success: false, message: "La password del Titolare deve avere almeno 8 caratteri." });
+        }
+        if (password_titolare && String(password_titolare).length < 8) {
+            return res.json({ success: false, message: "La password deve avere almeno 8 caratteri." });
+        }
 
         await client.query('BEGIN');
         const esistente = await client.query("SELECT id FROM aziende WHERE id = $1", [codiceNum]);
@@ -853,13 +1106,29 @@ app.post('/api/superadmin/aziende', async (req, res) => {
 
         const nomePulito = nome_locale.trim();
         const emojiPulita = (emoji_business && emoji_business.trim()) ? emoji_business.trim() : '🏢';
+        const hasInitialPass = Boolean(password_titolare);
+        const passHash = hashPassword(hasInitialPass ? password_titolare : crypto.randomBytes(24).toString('hex'));
 
         await client.query("INSERT INTO aziende (id, nome_locale) VALUES ($1, $2)", [codiceNum, nomePulito]);
         await client.query("SELECT setval(pg_get_serial_sequence('aziende', 'id'), COALESCE((SELECT MAX(id) FROM aziende), 1), true)");
         await client.query("INSERT INTO impostazioni (nome_business, emoji_business, ccnl, santo_patrono, azienda_id) VALUES ($1, $2, 'fipe', '', $3)", [nomePulito, emojiPulita, codiceNum]);
-        await client.query("INSERT INTO utenti (nome, email, ruolo, reparto, password, azienda_id) VALUES ('Titolare', $1, 'manager', 'Tutti', $2, $3)", [emailClean, hashPassword(password_titolare), codiceNum]);
+        const insTit = await client.query(
+            "INSERT INTO utenti (nome, email, ruolo, reparto, password, email_verificata, azienda_id) VALUES ('Titolare', $1, 'manager', 'Tutti', $2, $3, $4) RETURNING id",
+            [emailClean, passHash, hasInitialPass, codiceNum]
+        );
 
         await client.query('COMMIT');
+
+        if (!hasInitialPass || EMAIL_ENABLED) {
+            await inviaEmailInvitoAttivazione(req, {
+                utenteId: insTit.rows[0].id,
+                nome: 'Titolare',
+                email: emailClean,
+                nomeLocale: nomePulito,
+                hasInitialPassword: hasInitialPass
+            });
+        }
+
         res.json({ success: true });
     } catch (err) {
         await client.query('ROLLBACK');
@@ -909,6 +1178,7 @@ app.delete('/api/superadmin/aziende/:id', async (req, res) => {
     try {
         const idNum = parseInt(req.params.id, 10);
         await client.query('BEGIN');
+        await client.query("DELETE FROM email_tokens WHERE utente_id IN (SELECT id FROM utenti WHERE azienda_id = $1)", [idNum]);
         await client.query("DELETE FROM push_subscriptions WHERE azienda_id = $1", [idNum]);
         await client.query("DELETE FROM turni WHERE azienda_id = $1", [idNum]);
         await client.query("DELETE FROM veicoli WHERE azienda_id = $1", [idNum]);
@@ -965,7 +1235,7 @@ app.get('/api/azienda/export-gdpr', requireManager, async (req, res) => {
             pool.query("SELECT * FROM aziende WHERE id = $1", [aid]),
             pool.query("SELECT * FROM impostazioni WHERE azienda_id = $1", [aid]),
             pool.query("SELECT * FROM reparti WHERE azienda_id = $1", [aid]),
-            pool.query("SELECT id, nome, email, ruolo, reparto FROM utenti WHERE azienda_id = $1", [aid]),
+            pool.query("SELECT id, nome, email, ruolo, reparto, email_verificata FROM utenti WHERE azienda_id = $1", [aid]),
             pool.query("SELECT * FROM veicoli WHERE azienda_id = $1", [aid]),
             pool.query("SELECT * FROM turni WHERE azienda_id = $1 ORDER BY giorno ASC", [aid])
         ]);
@@ -1000,6 +1270,7 @@ app.delete('/api/azienda/elimina-gdpr', requireManager, async (req, res) => {
         }
 
         await client.query('BEGIN');
+        await client.query("DELETE FROM email_tokens WHERE utente_id IN (SELECT id FROM utenti WHERE azienda_id = $1)", [req.azienda_id]);
         await client.query("DELETE FROM push_subscriptions WHERE azienda_id = $1", [req.azienda_id]);
         await client.query("DELETE FROM turni WHERE azienda_id = $1", [req.azienda_id]);
         await client.query("DELETE FROM veicoli WHERE azienda_id = $1", [req.azienda_id]);
@@ -1081,12 +1352,12 @@ app.delete('/api/reparti/:id', requireManager, async (req, res) => {
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// --- API UTENTI ---
+// --- API UTENTI (CON INVITO EMAIL & VERIFICA) ---
 app.get('/api/utenti', async (req, res) => {
     try {
         const isManager = req.user.ruolo === 'manager' || req.user.isSuperAdmin;
         const query = isManager
-            ? "SELECT id, nome, email, ruolo, reparto FROM utenti WHERE azienda_id = $1 ORDER BY id ASC"
+            ? "SELECT id, nome, email, ruolo, reparto, email_verificata FROM utenti WHERE azienda_id = $1 ORDER BY id ASC"
             : "SELECT id, nome, ruolo, reparto FROM utenti WHERE azienda_id = $1 ORDER BY id ASC";
         const result = await pool.query(query, [req.azienda_id]);
         res.json(result.rows);
@@ -1097,8 +1368,17 @@ app.post('/api/utenti', requireManager, async (req, res) => {
     try {
         const { nome, email, ruolo, reparto, reparti, password } = req.body;
         const emailClean = normalizzaEmail(email);
+        const nomeClean = (nome || '').trim();
+        if (!nomeClean) return res.status(400).json({ success: false, message: "Inserisci nome e cognome." });
         if (!isValidEmail(emailClean)) return res.status(400).json({ success: false, message: "Inserisci un'email valida." });
-        if (!password || String(password).length < 8) return res.status(400).json({ success: false, message: "La password deve avere almeno 8 caratteri." });
+
+        const hasInitialPass = Boolean(password && String(password).trim().length > 0);
+        if (!EMAIL_ENABLED && (!hasInitialPass || String(password).length < 8)) {
+            return res.status(400).json({ success: false, message: "La password deve avere almeno 8 caratteri." });
+        }
+        if (hasInitialPass && String(password).length < 8) {
+            return res.status(400).json({ success: false, message: "Se inserisci una password iniziale, deve avere almeno 8 caratteri." });
+        }
 
         const dup = await pool.query("SELECT id FROM utenti WHERE LOWER(email) = $1", [emailClean]);
         if (dup.rows.length > 0) return res.status(400).json({ success: false, message: "Questa email è già in uso." });
@@ -1108,11 +1388,50 @@ app.post('/api/utenti', requireManager, async (req, res) => {
             : (reparto || '').trim();
         const ruoloSafe = ruolo === 'manager' ? 'manager' : 'staff';
 
-        await pool.query(
-            "INSERT INTO utenti (nome, email, ruolo, reparto, password, azienda_id) VALUES ($1, $2, $3, $4, $5, $6)",
-            [(nome || '').trim(), emailClean, ruoloSafe, repartoFinale, hashPassword(password), req.azienda_id]
+        const passHash = hashPassword(hasInitialPass ? password : crypto.randomBytes(24).toString('hex'));
+        const emailVerificata = hasInitialPass && !EMAIL_ENABLED ? true : !EMAIL_ENABLED;
+
+        const ins = await pool.query(
+            "INSERT INTO utenti (nome, email, ruolo, reparto, password, email_verificata, azienda_id) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
+            [nomeClean, emailClean, ruoloSafe, repartoFinale, passHash, emailVerificata, req.azienda_id]
         );
-        res.json({ success: true });
+
+        const azRes = await pool.query("SELECT nome_locale FROM aziende WHERE id = $1", [req.azienda_id]);
+        await inviaEmailInvitoAttivazione(req, {
+            utenteId: ins.rows[0].id,
+            nome: nomeClean,
+            email: emailClean,
+            nomeLocale: azRes.rows[0]?.nome_locale,
+            hasInitialPassword: hasInitialPass
+        });
+
+        res.json({ success: true, emailInviata: EMAIL_ENABLED });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.post('/api/utenti/:id/reinvia-invito', requireManager, async (req, res) => {
+    try {
+        const uRes = await pool.query(
+            `SELECT u.id, u.nome, u.email, a.nome_locale
+             FROM utenti u LEFT JOIN aziende a ON a.id = u.azienda_id
+             WHERE u.id = $1 AND u.azienda_id = $2`,
+            [req.params.id, req.azienda_id]
+        );
+        if (uRes.rows.length === 0) return res.status(404).json({ success: false, message: "Utente non trovato." });
+        const u = uRes.rows[0];
+        if (!isValidEmail(u.email) || u.email.endsWith('.local')) {
+            return res.status(400).json({ success: false, message: "Imposta prima un'email reale valida per questo dipendente." });
+        }
+
+        const mailRes = await inviaEmailInvitoAttivazione(req, {
+            utenteId: u.id,
+            nome: u.nome,
+            email: u.email,
+            nomeLocale: u.nome_locale,
+            hasInitialPassword: false
+        });
+
+        res.json({ success: true, sent: mailRes.sent, simulated: mailRes.simulated });
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -1129,10 +1448,24 @@ app.put('/api/utenti/:id/reparti', requireManager, async (req, res) => {
             const dup = await pool.query("SELECT id FROM utenti WHERE LOWER(email) = $1 AND id != $2", [emailClean, req.params.id]);
             if (dup.rows.length > 0) return res.status(400).json({ success: false, message: "Email già in uso da un altro utente." });
 
+            const curRes = await pool.query("SELECT nome, email FROM utenti WHERE id = $1 AND azienda_id = $2", [req.params.id, req.azienda_id]);
+            const emailCambiata = curRes.rows[0] && normalizzaEmail(curRes.rows[0].email) !== emailClean;
+
             await pool.query(
-                "UPDATE utenti SET reparto = $1, email = $2 WHERE id = $3 AND azienda_id = $4",
-                [repartoFinale, emailClean, req.params.id, req.azienda_id]
+                "UPDATE utenti SET reparto = $1, email = $2, email_verificata = CASE WHEN $3 THEN $4 ELSE email_verificata END WHERE id = $5 AND azienda_id = $6",
+                [repartoFinale, emailClean, emailCambiata, !EMAIL_ENABLED, req.params.id, req.azienda_id]
             );
+
+            if (emailCambiata && EMAIL_ENABLED) {
+                const azRes = await pool.query("SELECT nome_locale FROM aziende WHERE id = $1", [req.azienda_id]);
+                await inviaEmailInvitoAttivazione(req, {
+                    utenteId: Number(req.params.id),
+                    nome: curRes.rows[0].nome,
+                    email: emailClean,
+                    nomeLocale: azRes.rows[0]?.nome_locale,
+                    hasInitialPassword: true
+                });
+            }
         } else {
             await pool.query("UPDATE utenti SET reparto = $1 WHERE id = $2 AND azienda_id = $3", [repartoFinale, req.params.id, req.azienda_id]);
         }
@@ -1142,6 +1475,7 @@ app.put('/api/utenti/:id/reparti', requireManager, async (req, res) => {
 
 app.delete('/api/utenti/:id', requireManager, async (req, res) => {
     try {
+        await pool.query("DELETE FROM email_tokens WHERE utente_id = $1", [req.params.id]);
         await pool.query("DELETE FROM push_subscriptions WHERE utente_id = $1 AND azienda_id = $2", [req.params.id, req.azienda_id]);
         await pool.query("DELETE FROM utenti WHERE id = $1 AND azienda_id = $2", [req.params.id, req.azienda_id]);
         res.json({ success: true });
