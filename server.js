@@ -22,14 +22,19 @@ if (IS_PROD && (!SUPERADMIN_EMAIL || !SUPERADMIN_PASS || RAW_AUTH_SECRET.length 
 const AUTH_SECRET = Buffer.from(RAW_AUTH_SECRET, 'utf8');
 const SESSION_COOKIE_NAME = 'gt_session';
 
-// --- CONFIGURAZIONE EMAIL TRANSAZIONALI (GMAIL SMTP GRATUITO) ---
+// --- CONFIGURAZIONE EMAIL TRANSAZIONALI (BREVO HTTPS API 443 + FALLBACK GMAIL SMTP) ---
+const BREVO_API_KEY = (process.env.BREVO_API_KEY || '').trim();
 const SMTP_USER = (process.env.SMTP_USER || '').trim().toLowerCase();
 const SMTP_PASS = (process.env.SMTP_PASS || '').replace(/\s+/g, '');
+const SENDER_EMAIL = (process.env.SENDER_EMAIL || SMTP_USER).trim().toLowerCase();
 const SMTP_FROM_NAME = (process.env.SMTP_FROM_NAME || 'Gestionale Turni').trim();
-const EMAIL_ENABLED = Boolean(SMTP_USER && SMTP_PASS);
+
+const BREVO_ENABLED = Boolean(BREVO_API_KEY && SENDER_EMAIL);
+const SMTP_ENABLED = Boolean(SMTP_USER && SMTP_PASS);
+const EMAIL_ENABLED = BREVO_ENABLED || SMTP_ENABLED;
 const CONFIGURED_APP_URL = (process.env.APP_URL || (process.env.ALLOWED_ORIGIN || '').split(',')[0] || '').trim().replace(/\/$/, '');
 
-const mailTransporter = EMAIL_ENABLED
+const mailTransporter = SMTP_ENABLED
     ? nodemailer.createTransport({
           host: 'smtp.gmail.com',
           port: 465,
@@ -41,10 +46,12 @@ const mailTransporter = EMAIL_ENABLED
       })
     : null;
 
-if (EMAIL_ENABLED) {
+if (BREVO_ENABLED) {
+    console.log(`📧 Brevo HTTP API (porta 443) configurato con mittente ${SENDER_EMAIL}`);
+} else if (SMTP_ENABLED) {
     console.log(`📧 Gmail SMTP configurato per ${SMTP_USER}`);
 } else {
-    console.warn("⚠️ Gmail SMTP non configurato: imposta SMTP_USER e SMTP_PASS per inviare email reali.");
+    console.warn("⚠️ Nessun provider email configurato: imposta BREVO_API_KEY + SENDER_EMAIL (consigliato su Render) oppure SMTP_USER + SMTP_PASS.");
 }
 
 function getBaseAppUrl(req) {
@@ -55,11 +62,44 @@ function getBaseAppUrl(req) {
 }
 
 async function inviaEmailTransazionale({ to, subject, html }) {
-    if (!EMAIL_ENABLED || !mailTransporter) {
-        console.log(`📧 [SIMULAZIONE EMAIL - Imposta SMTP_USER e SMTP_PASS] A: ${to} | Oggetto: ${subject}\n${html}`);
-        return { sent: false, simulated: true };
+    if (!EMAIL_ENABLED) {
+        console.log(`📧 [SIMULAZIONE EMAIL] A: ${to} | Oggetto: ${subject}\n${html}`);
+        return { sent: false, simulated: true, error: "Provider email non configurato sul server (imposta BREVO_API_KEY e SENDER_EMAIL su Render)." };
     }
 
+    // 1. Invio tramite Brevo HTTPS API (porta 443 - funziona su Render Free senza dominio)
+    if (BREVO_ENABLED) {
+        try {
+            const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+                method: 'POST',
+                headers: {
+                    'accept': 'application/json',
+                    'api-key': BREVO_API_KEY,
+                    'content-type': 'application/json'
+                },
+                body: JSON.stringify({
+                    sender: { name: SMTP_FROM_NAME, email: SENDER_EMAIL },
+                    to: [{ email: to }],
+                    subject,
+                    htmlContent: html
+                })
+            });
+
+            if (!response.ok) {
+                const errText = await response.text();
+                console.error("❌ Errore Brevo API:", response.status, errText);
+                return { sent: false, error: `Errore Brevo (${response.status}): ${errText}` };
+            }
+
+            console.log(`✅ Email inviata via Brevo a ${to}`);
+            return { sent: true };
+        } catch (err) {
+            console.error("❌ Errore rete Brevo API:", err.message);
+            return { sent: false, error: err.message };
+        }
+    }
+
+    // 2. Fallback Gmail SMTP
     try {
         await mailTransporter.sendMail({
             from: `"${SMTP_FROM_NAME.replace(/"/g, '')}" <${SMTP_USER}>`,
@@ -67,6 +107,7 @@ async function inviaEmailTransazionale({ to, subject, html }) {
             subject,
             html
         });
+        console.log(`✅ Email inviata via Gmail SMTP a ${to}`);
         return { sent: true };
     } catch (err) {
         console.error("❌ Errore invio email Gmail SMTP:", err.message);
@@ -1119,8 +1160,9 @@ app.post('/api/superadmin/aziende', async (req, res) => {
 
         await client.query('COMMIT');
 
+        let mailRes = { sent: false };
         if (!hasInitialPass || EMAIL_ENABLED) {
-            await inviaEmailInvitoAttivazione(req, {
+            mailRes = await inviaEmailInvitoAttivazione(req, {
                 utenteId: insTit.rows[0].id,
                 nome: 'Titolare',
                 email: emailClean,
@@ -1129,7 +1171,7 @@ app.post('/api/superadmin/aziende', async (req, res) => {
             });
         }
 
-        res.json({ success: true });
+        res.json({ success: true, emailSent: Boolean(mailRes.sent), emailError: mailRes.error || null });
     } catch (err) {
         await client.query('ROLLBACK');
         res.status(500).json({ error: err.message });
@@ -1397,7 +1439,7 @@ app.post('/api/utenti', requireManager, async (req, res) => {
         );
 
         const azRes = await pool.query("SELECT nome_locale FROM aziende WHERE id = $1", [req.azienda_id]);
-        await inviaEmailInvitoAttivazione(req, {
+        const mailRes = await inviaEmailInvitoAttivazione(req, {
             utenteId: ins.rows[0].id,
             nome: nomeClean,
             email: emailClean,
@@ -1405,7 +1447,12 @@ app.post('/api/utenti', requireManager, async (req, res) => {
             hasInitialPassword: hasInitialPass
         });
 
-        res.json({ success: true, emailInviata: EMAIL_ENABLED });
+        res.json({
+            success: true,
+            emailAttempted: true,
+            emailSent: Boolean(mailRes.sent),
+            emailError: mailRes.error || null
+        });
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -1431,7 +1478,12 @@ app.post('/api/utenti/:id/reinvia-invito', requireManager, async (req, res) => {
             hasInitialPassword: false
         });
 
-        res.json({ success: true, sent: mailRes.sent, simulated: mailRes.simulated });
+        res.json({
+            success: true,
+            sent: Boolean(mailRes.sent),
+            simulated: Boolean(mailRes.simulated),
+            error: mailRes.error || null
+        });
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -1441,6 +1493,10 @@ app.put('/api/utenti/:id/reparti', requireManager, async (req, res) => {
         const repartoFinale = Array.isArray(reparti)
             ? reparti.map(r => String(r).trim()).filter(Boolean).join(', ')
             : (reparto || '').trim();
+
+        let emailAttempted = false;
+        let emailSent = false;
+        let emailError = null;
 
         if (email !== undefined) {
             const emailClean = normalizzaEmail(email);
@@ -1456,20 +1512,24 @@ app.put('/api/utenti/:id/reparti', requireManager, async (req, res) => {
                 [repartoFinale, emailClean, emailCambiata, !EMAIL_ENABLED, req.params.id, req.azienda_id]
             );
 
-            if (emailCambiata && EMAIL_ENABLED) {
+            if (emailCambiata && !emailClean.endsWith('.local')) {
+                emailAttempted = true;
                 const azRes = await pool.query("SELECT nome_locale FROM aziende WHERE id = $1", [req.azienda_id]);
-                await inviaEmailInvitoAttivazione(req, {
+                const mailRes = await inviaEmailInvitoAttivazione(req, {
                     utenteId: Number(req.params.id),
                     nome: curRes.rows[0].nome,
                     email: emailClean,
                     nomeLocale: azRes.rows[0]?.nome_locale,
                     hasInitialPassword: true
                 });
+                emailSent = Boolean(mailRes.sent);
+                emailError = mailRes.error || null;
             }
         } else {
             await pool.query("UPDATE utenti SET reparto = $1 WHERE id = $2 AND azienda_id = $3", [repartoFinale, req.params.id, req.azienda_id]);
         }
-        res.json({ success: true, reparto: repartoFinale });
+
+        res.json({ success: true, reparto: repartoFinale, emailAttempted, emailSent, emailError });
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
