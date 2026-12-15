@@ -524,8 +524,61 @@ async function notificaColleghiReparto(aziendaId, repartoTurno, excludeUtenteId,
     }
 }
 
-// --- HELPER CHAT DI REPARTO IN TEMPO REALE (SSE + PUSH) ---
+// --- HELPER CHAT DI REPARTO IN TEMPO REALE (SSE + PUSH + PULIZIA FINE MESE) ---
 const chatSseClients = new Set();
+let ultimoMeseChatVerificato = '';
+let chatCleanupInterval = null;
+
+function getChiaveMeseCorrenteItalia() {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Europe/Rome',
+        year: 'numeric',
+        month: '2-digit'
+    }).formatToParts(new Date());
+    const year = parts.find(p => p.type === 'year')?.value || '1970';
+    const month = parts.find(p => p.type === 'month')?.value || '01';
+    return `${year}-${month}`;
+}
+
+async function pulisciMessaggiChatMesiPassati(forza = false) {
+    try {
+        const meseCorrente = getChiaveMeseCorrenteItalia();
+        if (!forza && ultimoMeseChatVerificato === meseCorrente) {
+            return 0;
+        }
+
+        const delRes = await pool.query(
+            `DELETE FROM messaggi_chat
+             WHERE creato_il < (date_trunc('month', NOW() AT TIME ZONE 'Europe/Rome') AT TIME ZONE 'Europe/Rome')
+             RETURNING azienda_id, reparto`
+        );
+
+        ultimoMeseChatVerificato = meseCorrente;
+
+        if (delRes.rowCount > 0) {
+            console.log(`🧹 Pulizia chat fine mese (${meseCorrente}): eliminati ${delRes.rowCount} messaggi dei mesi precedenti.`);
+            const aziendeCoinvolte = new Set(delRes.rows.map(r => Number(r.azienda_id)));
+            for (const aid of aziendeCoinvolte) {
+                broadcastChatAziendaSse(aid, 'pulizia_mensile', {
+                    mese: meseCorrente,
+                    eliminati: delRes.rowCount
+                });
+            }
+        }
+        return delRes.rowCount || 0;
+    } catch (err) {
+        console.error("Errore pulizia mensile chat:", err.message);
+        return 0;
+    }
+}
+
+function avviaSchedulerPuliziaMensileChat() {
+    pulisciMessaggiChatMesiPassati(true);
+    if (chatCleanupInterval) clearInterval(chatCleanupInterval);
+    chatCleanupInterval = setInterval(() => {
+        pulisciMessaggiChatMesiPassati(false);
+    }, 5 * 60 * 1000);
+}
 
 async function getCanaliChatUtente(user, aziendaId) {
     const repartiRes = await pool.query(
@@ -562,6 +615,21 @@ function broadcastChatSse(aziendaId, repartoName, eventName, dataObj) {
 
     for (const client of chatSseClients) {
         if (client.aziendaId === targetAzienda && (client.isManager || client.repartiSet.has(targetReparto))) {
+            try {
+                client.res.write(serialized);
+            } catch {
+                chatSseClients.delete(client);
+            }
+        }
+    }
+}
+
+function broadcastChatAziendaSse(aziendaId, eventName, dataObj) {
+    const targetAzienda = Number(aziendaId);
+    const serialized = `event: ${eventName}\ndata: ${JSON.stringify(dataObj)}\n\n`;
+
+    for (const client of chatSseClients) {
+        if (client.aziendaId === targetAzienda) {
             try {
                 client.res.write(serialized);
             } catch {
@@ -1179,6 +1247,7 @@ app.post('/api/push/unsubscribe', async (req, res) => {
 app.get('/api/chat/canali', async (req, res) => {
     try {
         if (!req.azienda_id) return res.json({ canali: [] });
+        await pulisciMessaggiChatMesiPassati(false);
         const canali = await getCanaliChatUtente(req.user, req.azienda_id);
         res.json({ canali });
     } catch (err) {
@@ -1233,6 +1302,8 @@ app.get('/api/chat/messaggi', async (req, res) => {
         const repartoReq = String(req.query.reparto || '').trim();
         if (!repartoReq) return res.status(400).json({ success: false, message: "Specifica il reparto." });
 
+        await pulisciMessaggiChatMesiPassati(false);
+
         const canali = await getCanaliChatUtente(req.user, req.azienda_id);
         const canonical = canali.find(c => c.toLowerCase() === repartoReq.toLowerCase());
         if (!canonical) {
@@ -1242,7 +1313,9 @@ app.get('/api/chat/messaggi', async (req, res) => {
         const result = await pool.query(
             `SELECT id, reparto, utente_id, nome_mittente, ruolo_mittente, testo, creato_il
              FROM messaggi_chat
-             WHERE azienda_id = $1 AND LOWER(reparto) = LOWER($2)
+             WHERE azienda_id = $1
+               AND LOWER(reparto) = LOWER($2)
+               AND creato_il >= (date_trunc('month', NOW() AT TIME ZONE 'Europe/Rome') AT TIME ZONE 'Europe/Rome')
              ORDER BY id DESC
              LIMIT 100`,
             [req.azienda_id, canonical]
@@ -1262,6 +1335,8 @@ app.post('/api/chat/messaggi', async (req, res) => {
         if (!repartoReq) return res.status(400).json({ success: false, message: "Seleziona un reparto." });
         if (!testo) return res.status(400).json({ success: false, message: "Il messaggio non può essere vuoto." });
         if (testo.length > 1000) return res.status(400).json({ success: false, message: "Messaggio troppo lungo (massimo 1000 caratteri)." });
+
+        await pulisciMessaggiChatMesiPassati(false);
 
         const canali = await getCanaliChatUtente(req.user, req.azienda_id);
         const canonical = canali.find(c => c.toLowerCase() === repartoReq.toLowerCase());
@@ -2089,12 +2164,16 @@ async function avviaServer() {
         await pool.query("SELECT NOW()");
         console.log("🚀 Connesso a PostgreSQL!");
         await creaTabelle();
+        avviaSchedulerPuliziaMensileChat();
     } catch (err) {
         console.error("Errore connessione/setup PostgreSQL:", err);
     }
 
     const server = app.listen(PORT, () => console.log(`Server avviato sulla porta ${PORT}`));
-    process.on('SIGTERM', () => server.close(() => pool.end().catch(() => {})));
+    process.on('SIGTERM', () => {
+        if (chatCleanupInterval) clearInterval(chatCleanupInterval);
+        server.close(() => pool.end().catch(() => {}));
+    });
 }
 
 avviaServer();
