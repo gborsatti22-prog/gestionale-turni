@@ -102,6 +102,20 @@
 
         <!-- SEZIONE MANAGER -->
         <div id="sezione-manager" class="hidden space-y-6">
+            <!-- RICHIESTE IN ATTESA DI APPROVAZIONE -->
+            <div id="box-richieste-attesa" class="bg-white p-6 rounded-xl shadow-md border-t-4 border-amber-500">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+                    <div class="flex items-center gap-2.5">
+                        <h3 class="text-xl font-bold text-gray-900">🔔 Richieste in Attesa di Approvazione</h3>
+                        <span id="badge-conteggio-richieste" class="bg-gray-200 text-gray-700 text-xs font-extrabold px-2.5 py-1 rounded-full">0</span>
+                    </div>
+                    <span class="text-xs text-gray-500">Disponibilità proposte dallo staff e scambi turno da autorizzare (tutti i mesi)</span>
+                </div>
+                <div id="lista-richieste-attesa" class="space-y-2.5">
+                    <div class="text-sm text-gray-500 bg-gray-50 border border-dashed rounded-lg p-3 text-center">Nessuna richiesta in attesa di approvazione.</div>
+                </div>
+            </div>
+
             <!-- CREA TURNO -->
             <div class="bg-white p-6 rounded-xl shadow-md border-t-4 border-gray-900">
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
@@ -341,7 +355,7 @@
     <!-- FOOTER INFORMATIVO E PRIVACY -->
     <footer class="mt-10 pt-4 border-t border-gray-300 text-center text-xs text-gray-500 space-y-1">
         <div>
-            <strong>Gestionale Turni</strong> — Gestito da <strong>[GIULIO BORSATTI]</strong> — Contatto: <strong>[g.borsatti22@gmail.com]</strong>
+            <strong>Gestionale Turni</strong> — Gestito da <strong>[NOME E COGNOME]</strong> — Contatto: <strong>[EMAIL DI CONTATTO]</strong>
         </div>
         <div class="flex justify-center gap-4">
             <a href="/privacy.html" class="underline hover:text-gray-800">Informativa Privacy</a>
@@ -1031,7 +1045,7 @@
         window.eliminaUtente = id => confirm("Eliminare?") && apiFetch(`/api/utenti/${id}`, { method: 'DELETE' }).then(caricaUtenti);
         window.eliminaVeicolo = id => confirm("Eliminare?") && apiFetch(`/api/veicoli/${id}`, { method: 'DELETE' }).then(() => { caricaVeicoli(); caricaTurni(); });
 
-        // --- BACHECA TURNI (LISTA & CALENDARIO) ---
+        // --- BACHECA TURNI & RICHIESTE IN ATTESA ---
         window.cambiaVista = function(vista) {
             vistaAttuale = vista;
             document.getElementById('lista-turni').classList.toggle('hidden', vista !== 'lista');
@@ -1039,9 +1053,60 @@
             caricaTurni();
         };
 
+        function renderRichiesteAttesaManager(turni) {
+            const box = document.getElementById('box-richieste-attesa');
+            const badge = document.getElementById('badge-conteggio-richieste');
+            const lista = document.getElementById('lista-richieste-attesa');
+            if (!box || !badge || !lista) return;
+
+            const pendenti = (turni || [])
+                .filter(t => t.stato === 'proposta' || t.stato === 'scambio_proposto')
+                .sort((a, b) => String(a.giorno || '').localeCompare(String(b.giorno || '')) || String(a.orario || '').localeCompare(String(b.orario || '')));
+
+            badge.textContent = pendenti.length;
+            if (pendenti.length > 0) {
+                badge.className = 'bg-amber-500 text-white text-xs font-extrabold px-2.5 py-1 rounded-full';
+                box.classList.add('bg-amber-50/30');
+            } else {
+                badge.className = 'bg-gray-200 text-gray-700 text-xs font-extrabold px-2.5 py-1 rounded-full';
+                box.classList.remove('bg-amber-50/30');
+                lista.innerHTML = `<div class="text-sm text-gray-500 bg-gray-50 border border-dashed rounded-lg p-3 text-center">Nessuna richiesta in attesa di approvazione.</div>`;
+                return;
+            }
+
+            lista.innerHTML = pendenti.map(t => {
+                const isScambio = t.stato === 'scambio_proposto';
+                const tipoBadge = isScambio
+                    ? `<span class="bg-purple-100 text-purple-800 text-[11px] font-bold px-2 py-0.5 rounded uppercase">🔄 Scambio Turno</span>`
+                    : `<span class="bg-amber-100 text-amber-900 text-[11px] font-bold px-2 py-0.5 rounded uppercase">✋ Disponibilità Proposta</span>`;
+                const dettagliUtente = isScambio
+                    ? `👤 <strong>${t.nome_proprietario || '-'}</strong> ➔ <strong>${t.nome_sostituto || '-'}</strong>`
+                    : `👤 <strong>${t.nome_proprietario || '-'}</strong>`;
+                const azioni = isScambio
+                    ? `<button type="button" onclick="approvaScambio(${t.id})" class="bg-green-600 hover:bg-green-700 transition text-white px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold shadow-sm">✅ Accetta</button>
+                       <button type="button" onclick="rifiutaScambio(${t.id})" class="bg-red-500 hover:bg-red-600 transition text-white px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold shadow-sm">❌ Rifiuta</button>`
+                    : `<button type="button" onclick="confermaTurno(${t.id})" class="bg-green-600 hover:bg-green-700 transition text-white px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold shadow-sm">✅ Accetta</button>
+                       <button type="button" onclick="rifiutaProposta(${t.id})" class="bg-red-500 hover:bg-red-600 transition text-white px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold shadow-sm">❌ Rifiuta</button>`;
+
+                return `<div class="p-3.5 rounded-lg border border-amber-200 border-l-4 ${isScambio ? 'border-l-purple-600 bg-purple-50/40' : 'border-l-amber-500 bg-amber-50/60'} flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                    <div>
+                        <div class="flex flex-wrap items-center gap-2 mb-1">
+                            ${tipoBadge}
+                            <span class="font-bold text-gray-900 text-sm">${t.giorno} • ${t.orario}</span>
+                        </div>
+                        <div class="text-sm text-gray-700">${dettagliUtente} • Reparto: <strong>${t.reparto || '-'}</strong>${t.nome_veicolo ? ` • 🚗 ${t.nome_veicolo}` : ''}</div>
+                    </div>
+                    <div class="flex flex-wrap gap-2 w-full sm:w-auto justify-end">${azioni}</div>
+                </div>`;
+            }).join('');
+        }
+
         function caricaTurni() {
             if (!utenteLoggato || utenteLoggato.ruolo === 'superadmin') return Promise.resolve();
             return apiFetch('/api/turni').then(r => r.json()).then(turni => {
+                if (utenteLoggato.ruolo === 'manager') {
+                    renderRichiesteAttesaManager(turni);
+                }
                 const rep = document.getElementById('filtro-reparto').value;
                 const miei = document.getElementById('filtro-miei').checked;
                 const filtrati = turni.filter(t => (rep === 'Tutti' || t.reparto === rep) && (!miei || t.utente_id === utenteLoggato.id || t.sostituto_id === utenteLoggato.id));
@@ -1065,13 +1130,13 @@
 
                 let azioni = '';
                 if (t.stato === 'proposta') {
-                    if (isMgr) azioni = `<button onclick="confermaTurno(${t.id})" class="bg-green-500 text-white px-3 py-1 rounded text-sm font-bold">✅ Conferma</button> <button onclick="eliminaTurno(${t.id})" class="bg-red-500 text-white px-3 py-1 rounded text-sm font-bold">🗑️</button>`;
+                    if (isMgr) azioni = `<button onclick="confermaTurno(${t.id})" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded text-sm font-bold">✅ Accetta</button> <button onclick="rifiutaProposta(${t.id})" class="bg-red-500 hover:bg-red-600 text-white px-3 py-1 rounded text-sm font-bold">❌ Rifiuta</button>`;
                     else if (isProp) azioni = `<button onclick="eliminaTurno(${t.id})" class="bg-red-500 text-white px-3 py-1 rounded text-sm font-bold">🗑️ Ritira</button>`;
                 } else if (t.stato === 'scambio') {
                     if (puoAcc) azioni += `<button onclick="accettaScambio(${t.id})" class="bg-purple-600 text-white px-3 py-1 rounded text-sm font-bold">✋ Accetta</button> `;
                     if (isProp || isMgr) azioni += `<button onclick="annullaScambio(${t.id})" class="bg-gray-600 text-white px-3 py-1 rounded text-sm font-bold">❌ Annulla</button>`;
                 } else if (t.stato === 'scambio_proposto') {
-                    if (isMgr) azioni = `<button onclick="approvaScambio(${t.id})" class="bg-green-600 text-white px-3 py-1 rounded text-sm font-bold">✅ Approva</button> <button onclick="rifiutaScambio(${t.id})" class="bg-red-500 text-white px-3 py-1 rounded text-sm font-bold">❌ Rifiuta</button>`;
+                    if (isMgr) azioni = `<button onclick="approvaScambio(${t.id})" class="bg-green-600 text-white px-3 py-1 rounded text-sm font-bold">✅ Accetta</button> <button onclick="rifiutaScambio(${t.id})" class="bg-red-500 text-white px-3 py-1 rounded text-sm font-bold">❌ Rifiuta</button>`;
                     else if (isSost) azioni = `<button onclick="ritiraScambio(${t.id})" class="bg-amber-600 text-white px-3 py-1 rounded text-sm font-bold">↩️ Ritira</button>`;
                 } else if (t.stato === 'indisponibile') {
                     if (isMgr || isProp) azioni = `<button onclick="eliminaTurno(${t.id})" class="bg-red-500 text-white px-3 py-1 rounded text-sm font-bold">🗑️ Annulla</button>`;
@@ -1105,7 +1170,10 @@
                 const ds = `${anno}-${String(mese).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
                 const evs = map[ds] || [];
                 html += `<div class="bg-white min-h-[110px] p-1.5 flex flex-col gap-1"><div class="text-xs font-bold text-gray-600">${d}</div>`;
-                evs.forEach(t => html += `<div class="p-1 rounded text-[11px] bg-blue-50 border-l-2 border-blue-500 truncate"><b>${t.nome_proprietario}</b> ${t.orario}</div>`);
+                evs.forEach(t => {
+                    const isProp = t.stato === 'proposta';
+                    html += `<div class="p-1 rounded text-[11px] ${isProp ? 'bg-amber-50 border-l-2 border-amber-500 text-amber-900' : 'bg-blue-50 border-l-2 border-blue-500'} truncate"><b>${t.nome_proprietario}</b> ${t.orario}${isProp ? ' (Proposta)' : ''}</div>`;
+                });
                 html += `</div>`;
             }
             html += `</div>`;
@@ -1120,6 +1188,7 @@
         window.approvaScambio = id => confirm("Approvare lo scambio?") && inviaRichiestaTurnoConControlli(`/api/turni/${id}/approva-scambio`, 'PUT', {}, caricaTurni);
         window.rifiutaScambio = id => confirm("Rifiutare lo scambio?") && apiFetch(`/api/turni/${id}/rifiuta-scambio`, { method: 'PUT' }).then(caricaTurni);
         window.confermaTurno = id => inviaRichiestaTurnoConControlli(`/api/turni/${id}/conferma`, 'PUT', {}, caricaTurni);
+        window.rifiutaProposta = id => confirm("Rifiutare ed eliminare questa proposta di disponibilità?") && apiFetch(`/api/turni/${id}`, { method: 'DELETE' }).then(caricaTurni);
         window.eliminaTurno = id => confirm("Eliminare?") && apiFetch(`/api/turni/${id}`, { method: 'DELETE' }).then(caricaTurni);
         window.modificaOrario = (id, cur) => { const n = prompt("Nuovo orario:", cur); if (n && n !== cur) inviaRichiestaTurnoConControlli(`/api/turni/${id}/orario`, 'PUT', { orario: n.trim() }, caricaTurni); };
     </script>
