@@ -287,6 +287,31 @@
             </div>
         </div>
 
+        <!-- CHAT DI REPARTO IN TEMPO REALE -->
+        <div id="sezione-chat-reparto" class="hidden bg-white p-6 rounded-xl shadow-md border-t-4 border-sky-600">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4 pb-3 border-b">
+                <div class="flex items-center gap-2.5">
+                    <h3 class="text-xl font-bold text-gray-900">💬 Chat di Reparto</h3>
+                    <span id="badge-chat-stato" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">● In tempo reale</span>
+                </div>
+                <span class="text-xs text-gray-500">Visibile solo ai colleghi del reparto selezionato e al Titolare</span>
+            </div>
+
+            <!-- Schede reparti abilitati -->
+            <div id="chat-tabs-reparti" class="flex flex-wrap gap-2 mb-4"></div>
+
+            <!-- Box messaggi -->
+            <div id="chat-box-messaggi" class="h-72 overflow-y-auto bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5 mb-3 flex flex-col">
+                <div class="text-sm text-gray-400 text-center my-auto">Seleziona un reparto per aprire la chat.</div>
+            </div>
+
+            <!-- Invio nuovo messaggio -->
+            <form id="form-invia-chat" class="flex gap-2">
+                <input type="text" id="chat-input-testo" maxlength="1000" placeholder="Scrivi un messaggio al reparto..." required class="flex-1 border border-gray-300 p-2.5 rounded-lg text-sm outline-none focus:border-sky-500">
+                <button type="submit" id="btn-invia-chat" class="bg-sky-600 hover:bg-sky-700 transition text-white px-5 py-2.5 rounded-lg font-bold text-sm">Invia</button>
+            </form>
+        </div>
+
         <!-- BACHECA TURNI -->
         <div id="bacheca-turni" class="bg-white p-6 rounded-xl shadow-md">
             <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6 pb-4 border-b">
@@ -504,6 +529,7 @@
         });
 
         window.eseguiLogout = async function() {
+            chiudiChatSSE();
             await apiFetch('/api/logout', { method: 'POST' });
             utenteLoggato = null;
             document.getElementById('contenuto-app').classList.add('hidden');
@@ -580,7 +606,7 @@
                 document.getElementById('sezione-staff').classList.remove('hidden');
                 aggiornaCompitiPropostaStaff();
             }
-            Promise.all([caricaReparti(), caricaVeicoli()]).then(() => caricaUtenti()).then(() => caricaTurni());
+            Promise.all([caricaReparti(), caricaVeicoli()]).then(() => caricaUtenti()).then(() => { caricaTurni(); inizializzaChatReparti(); });
         }
 
         window.tornaSuperAdmin = async function() {
@@ -956,7 +982,7 @@
         document.getElementById('form-nuovo-reparto').addEventListener('submit', e => {
             e.preventDefault();
             apiFetch('/api/reparti', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nome: document.getElementById('nuovo-reparto-nome').value, richiede_veicolo: document.getElementById('nuovo-reparto-veicolo').checked }) })
-                .then(() => { caricaReparti().then(caricaUtenti); e.target.reset(); });
+                .then(() => { caricaReparti().then(() => { caricaUtenti(); inizializzaChatReparti(); }); e.target.reset(); });
         });
 
         document.getElementById('form-nuovo-utente').addEventListener('submit', async e => {
@@ -1041,7 +1067,7 @@
                 .then(() => { caricaTurni(); alert("Assenza registrata!"); e.target.reset(); });
         });
 
-        window.eliminaReparto = id => confirm("Eliminare?") && apiFetch(`/api/reparti/${id}`, { method: 'DELETE' }).then(() => caricaReparti().then(caricaUtenti));
+        window.eliminaReparto = id => confirm("Eliminare?") && apiFetch(`/api/reparti/${id}`, { method: 'DELETE' }).then(() => caricaReparti().then(() => { caricaUtenti(); inizializzaChatReparti(); }));
         window.eliminaUtente = id => confirm("Eliminare?") && apiFetch(`/api/utenti/${id}`, { method: 'DELETE' }).then(caricaUtenti);
         window.eliminaVeicolo = id => confirm("Eliminare?") && apiFetch(`/api/veicoli/${id}`, { method: 'DELETE' }).then(() => { caricaVeicoli(); caricaTurni(); });
 
@@ -1191,6 +1217,231 @@
         window.rifiutaProposta = id => confirm("Rifiutare ed eliminare questa proposta di disponibilità?") && apiFetch(`/api/turni/${id}`, { method: 'DELETE' }).then(caricaTurni);
         window.eliminaTurno = id => confirm("Eliminare?") && apiFetch(`/api/turni/${id}`, { method: 'DELETE' }).then(caricaTurni);
         window.modificaOrario = (id, cur) => { const n = prompt("Nuovo orario:", cur); if (n && n !== cur) inviaRichiestaTurnoConControlli(`/api/turni/${id}/orario`, 'PUT', { orario: n.trim() }, caricaTurni); };
+
+        // --- MODULO CHAT DI REPARTO IN TEMPO REALE (SSE) ---
+        let chatCanaliDisponibili = [];
+        let chatRepartoAttivo = '';
+        let chatMessaggiCache = {};
+        let chatNonLetti = {};
+        let chatEventSource = null;
+
+        function escapeHtmlChat(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        function chiudiChatSSE() {
+            if (chatEventSource) {
+                chatEventSource.close();
+                chatEventSource = null;
+            }
+            chatCanaliDisponibili = [];
+            chatRepartoAttivo = '';
+            chatMessaggiCache = {};
+            chatNonLetti = {};
+            const box = document.getElementById('sezione-chat-reparto');
+            if (box) box.classList.add('hidden');
+        }
+
+        async function inizializzaChatReparti() {
+            const box = document.getElementById('sezione-chat-reparto');
+            if (!box || !utenteLoggato || utenteLoggato.ruolo === 'superadmin') return;
+
+            try {
+                const res = await apiFetch('/api/chat/canali');
+                const data = await res.json();
+                chatCanaliDisponibili = Array.isArray(data.canali) ? data.canali : [];
+
+                if (chatCanaliDisponibili.length === 0) {
+                    box.classList.add('hidden');
+                    return;
+                }
+
+                box.classList.remove('hidden');
+                if (!chatRepartoAttivo || !chatCanaliDisponibili.includes(chatRepartoAttivo)) {
+                    chatRepartoAttivo = chatCanaliDisponibili[0];
+                }
+
+                renderTabsChatReparti();
+                await caricaMessaggiChat(chatRepartoAttivo);
+                avviaStreamChatSSE();
+            } catch (err) {
+                console.error("Errore init chat:", err);
+            }
+        }
+
+        function renderTabsChatReparti() {
+            const container = document.getElementById('chat-tabs-reparti');
+            if (!container) return;
+            container.innerHTML = '';
+
+            chatCanaliDisponibili.forEach(reparto => {
+                const isAttivo = reparto === chatRepartoAttivo;
+                const unread = chatNonLetti[reparto.toLowerCase()] || 0;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = isAttivo
+                    ? 'px-3.5 py-1.5 rounded-lg font-bold text-sm bg-sky-600 text-white shadow-sm flex items-center gap-1.5'
+                    : 'px-3.5 py-1.5 rounded-lg font-semibold text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 flex items-center gap-1.5';
+                btn.innerHTML = `<span>#${escapeHtmlChat(reparto)}</span>${unread > 0 ? `<span class="bg-red-500 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded-full">${unread}</span>` : ''}`;
+                btn.onclick = async () => {
+                    chatRepartoAttivo = reparto;
+                    chatNonLetti[reparto.toLowerCase()] = 0;
+                    renderTabsChatReparti();
+                    await caricaMessaggiChat(reparto);
+                };
+                container.appendChild(btn);
+            });
+        }
+
+        async function caricaMessaggiChat(reparto) {
+            if (!reparto) return;
+            const res = await apiFetch(`/api/chat/messaggi?reparto=${encodeURIComponent(reparto)}`);
+            const data = await res.json();
+            if (data.messaggi) {
+                chatMessaggiCache[reparto.toLowerCase()] = data.messaggi;
+                chatNonLetti[reparto.toLowerCase()] = 0;
+                renderTabsChatReparti();
+                renderMessaggiChat();
+            }
+        }
+
+        function renderMessaggiChat() {
+            const box = document.getElementById('chat-box-messaggi');
+            if (!box) return;
+            const key = (chatRepartoAttivo || '').toLowerCase();
+            const lista = chatMessaggiCache[key] || [];
+
+            if (lista.length === 0) {
+                box.innerHTML = `<div class="text-sm text-gray-400 text-center my-auto">Nessun messaggio ancora in <strong>#${escapeHtmlChat(chatRepartoAttivo)}</strong>. Scrivi il primo!</div>`;
+                return;
+            }
+
+            box.innerHTML = lista.map(m => {
+                const isMio = Number(m.utente_id) === Number(utenteLoggato.id);
+                const isManagerMsg = m.ruolo_mittente === 'manager' || m.ruolo_mittente === 'superadmin';
+                const canDelete = isMio || utenteLoggato.ruolo === 'manager' || utenteLoggato.isSuperAdmin;
+                const ora = m.creato_il
+                    ? new Date(m.creato_il).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
+                    : '';
+
+                return `
+                    <div class="flex flex-col ${isMio ? 'items-end' : 'items-start'}">
+                        <div class="max-w-[82%] rounded-xl px-3.5 py-2 shadow-sm ${isMio ? 'bg-sky-600 text-white' : 'bg-white border border-gray-200 text-gray-800'}">
+                            <div class="flex items-center justify-between gap-3 text-[11px] mb-0.5 ${isMio ? 'text-sky-100' : 'text-gray-500'}">
+                                <span class="font-bold">
+                                    ${escapeHtmlChat(m.nome_mittente)}
+                                    ${isManagerMsg ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-700 font-extrabold text-[10px]">Manager</span>' : ''}
+                                </span>
+                                <span class="flex items-center gap-1.5">
+                                    <span>${ora}</span>
+                                    ${canDelete ? `<button type="button" onclick="eliminaMessaggioChat(${m.id})" title="Elimina" class="opacity-70 hover:opacity-100 font-bold">✕</button>` : ''}
+                                </span>
+                            </div>
+                            <div class="text-sm whitespace-pre-wrap break-words">${escapeHtmlChat(m.testo)}</div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            box.scrollTop = box.scrollHeight;
+        }
+
+        function avviaStreamChatSSE() {
+            if (chatEventSource) {
+                chatEventSource.close();
+                chatEventSource = null;
+            }
+
+            const badge = document.getElementById('badge-chat-stato');
+            const es = new EventSource('/api/chat/stream', { withCredentials: true });
+            chatEventSource = es;
+
+            es.addEventListener('connected', () => {
+                if (badge) {
+                    badge.textContent = '● In tempo reale';
+                    badge.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800';
+                }
+            });
+
+            es.addEventListener('messaggio', (e) => {
+                try {
+                    const msg = JSON.parse(e.data);
+                    const repKey = (msg.reparto || '').toLowerCase();
+                    if (!chatMessaggiCache[repKey]) chatMessaggiCache[repKey] = [];
+                    if (!chatMessaggiCache[repKey].some(x => Number(x.id) === Number(msg.id))) {
+                        chatMessaggiCache[repKey].push(msg);
+                    }
+
+                    if (repKey === (chatRepartoAttivo || '').toLowerCase()) {
+                        renderMessaggiChat();
+                    } else if (Number(msg.utente_id) !== Number(utenteLoggato.id)) {
+                        chatNonLetti[repKey] = (chatNonLetti[repKey] || 0) + 1;
+                        renderTabsChatReparti();
+                    }
+                } catch {}
+            });
+
+            es.addEventListener('elimina', (e) => {
+                try {
+                    const info = JSON.parse(e.data);
+                    const repKey = (info.reparto || '').toLowerCase();
+                    if (chatMessaggiCache[repKey]) {
+                        chatMessaggiCache[repKey] = chatMessaggiCache[repKey].filter(x => Number(x.id) !== Number(info.id));
+                        if (repKey === (chatRepartoAttivo || '').toLowerCase()) renderMessaggiChat();
+                    }
+                } catch {}
+            });
+
+            es.onerror = () => {
+                if (badge) {
+                    badge.textContent = '● Riconnessione...';
+                    badge.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800';
+                }
+            };
+        }
+
+        document.getElementById('form-invia-chat').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const input = document.getElementById('chat-input-testo');
+            const testo = input.value.trim();
+            if (!testo || !chatRepartoAttivo) return;
+
+            input.disabled = true;
+            try {
+                const res = await apiFetch('/api/chat/messaggi', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ reparto: chatRepartoAttivo, testo })
+                });
+                const data = await res.json();
+                if (data.success && data.messaggio) {
+                    input.value = '';
+                    const repKey = chatRepartoAttivo.toLowerCase();
+                    if (!chatMessaggiCache[repKey]) chatMessaggiCache[repKey] = [];
+                    if (!chatMessaggiCache[repKey].some(x => Number(x.id) === Number(data.messaggio.id))) {
+                        chatMessaggiCache[repKey].push(data.messaggio);
+                    }
+                    renderMessaggiChat();
+                } else {
+                    alert(data.message || "Errore nell'invio del messaggio.");
+                }
+            } finally {
+                input.disabled = false;
+                input.focus();
+            }
+        });
+
+        window.eliminaMessaggioChat = async function(id) {
+            if (!confirm("Eliminare questo messaggio?")) return;
+            const res = await apiFetch(`/api/chat/messaggi/${id}`, { method: 'DELETE' });
+            const data = await res.json();
+            if (!data.success) alert(data.message || "Impossibile eliminare il messaggio.");
+        };
     </script>
 </body>
 </html>
