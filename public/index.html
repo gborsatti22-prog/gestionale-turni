@@ -3,1445 +3,2068 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title id="page-title">Gestionale Turni</title>
-    <!-- Risorse locali (zero chiamate verso CDN terze parti in produzione) -->
-    <link rel="stylesheet" href="/styles.css">
-    <script src="/vendor/xlsx.full.min.js"></script>
-    <script src="/vendor/jspdf.umd.min.js"></script>
-    <script src="/vendor/jspdf.plugin.autotable.min.js"></script>
-    <!-- PWA & Notifiche Push -->
-    <link rel="manifest" href="/manifest.json">
-    <meta name="theme-color" content="#111827">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="Turni">
+    <title>Gestionale Turni</title>
+    <style>
+        :root {
+            --primary: #2563eb;
+            --primary-dark: #1d4ed8;
+            --bg: #f1f5f9;
+            --card: #ffffff;
+            --text: #0f172a;
+            --muted: #64748b;
+            --border: #e2e8f0;
+            --success: #16a34a;
+            --warning: #d97706;
+            --danger: #dc2626;
+            --purple: #7c3aed;
+            --radius: 12px;
+            --shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.5;
+            padding-bottom: 90px;
+        }
+
+        .hidden { display: none !important; }
+        .container { max-width: 1180px; margin: 0 auto; padding: 16px; }
+
+        /* --- AUTH --- */
+        .auth-wrapper {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+        .auth-card {
+            background: var(--card);
+            width: 100%;
+            max-width: 420px;
+            padding: 28px;
+            border-radius: 16px;
+            box-shadow: 0 10px 30px rgba(15, 23, 42, 0.1);
+            border: 1px solid var(--border);
+        }
+        .auth-title { font-size: 1.5rem; font-weight: 800; text-align: center; margin-bottom: 6px; }
+        .auth-sub { text-align: center; color: var(--muted); font-size: 0.9rem; margin-bottom: 22px; }
+
+        /* --- FORMS & BUTTONS --- */
+        .form-group { margin-bottom: 14px; }
+        label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 5px; color: #334155; }
+        input, select, textarea {
+            width: 100%;
+            padding: 10px 12px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            font-size: 0.95rem;
+            background: #fff;
+            color: var(--text);
+            transition: border-color 0.15s;
+        }
+        input:focus, select:focus, textarea:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            padding: 9px 15px;
+            border: none;
+            border-radius: 8px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: opacity 0.15s, transform 0.05s;
+        }
+        .btn:active { transform: scale(0.98); }
+        .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+        .btn-primary { background: var(--primary); color: #fff; }
+        .btn-primary:hover { background: var(--primary-dark); }
+        .btn-success { background: var(--success); color: #fff; }
+        .btn-warning { background: var(--warning); color: #fff; }
+        .btn-danger { background: var(--danger); color: #fff; }
+        .btn-purple { background: var(--purple); color: #fff; }
+        .btn-outline { background: #fff; color: var(--text); border: 1px solid var(--border); }
+        .btn-outline:hover { background: #f8fafc; }
+        .btn-sm { padding: 6px 10px; font-size: 0.8rem; border-radius: 6px; }
+        .btn-block { width: 100%; }
+
+        .link-btn {
+            background: none;
+            border: none;
+            color: var(--primary);
+            font-size: 0.85rem;
+            font-weight: 600;
+            cursor: pointer;
+            text-decoration: underline;
+            padding: 2px 0;
+        }
+
+        /* --- TOPBAR & BANNER --- */
+        .impersonate-bar {
+            background: #7c3aed;
+            color: #fff;
+            padding: 10px 16px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            font-size: 0.9rem;
+            font-weight: 600;
+        }
+        .topbar {
+            background: var(--card);
+            border-bottom: 1px solid var(--border);
+            padding: 14px 16px;
+            position: sticky;
+            top: 0;
+            z-index: 50;
+        }
+        .topbar-inner {
+            max-width: 1180px;
+            margin: 0 auto;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+        .brand { display: flex; align-items: center; gap: 10px; }
+        .brand-emoji { font-size: 1.8rem; }
+        .brand-name { font-size: 1.2rem; font-weight: 800; }
+        .brand-meta { font-size: 0.8rem; color: var(--muted); }
+        .topbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+        /* --- TABS --- */
+        .tabs {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin: 16px 0;
+        }
+        .tab-btn {
+            background: var(--card);
+            border: 1px solid var(--border);
+            color: var(--text);
+            padding: 9px 14px;
+            border-radius: 10px;
+            font-weight: 600;
+            font-size: 0.9rem;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .tab-btn.active {
+            background: var(--primary);
+            color: #fff;
+            border-color: var(--primary);
+        }
+        .pill-count {
+            background: #ef4444;
+            color: #fff;
+            font-size: 0.72rem;
+            font-weight: 700;
+            padding: 1px 6px;
+            border-radius: 999px;
+        }
+
+        /* --- CARDS & GRIDS --- */
+        .card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 18px;
+            box-shadow: var(--shadow);
+            margin-bottom: 16px;
+        }
+        .card-title { font-size: 1.05rem; font-weight: 700; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+        .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
+        .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+
+        /* --- TURNI --- */
+        .filters-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: end;
+            margin-bottom: 16px;
+        }
+        .filters-bar > div { flex: 1; min-width: 150px; }
+
+        .day-group { margin-bottom: 18px; }
+        .day-header {
+            font-weight: 800;
+            font-size: 0.95rem;
+            color: #1e293b;
+            background: #e2e8f0;
+            padding: 7px 12px;
+            border-radius: 8px;
+            margin-bottom: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .turno-item {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-left: 5px solid var(--primary);
+            border-radius: 10px;
+            padding: 12px 14px;
+            margin-bottom: 8px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+        .turno-item.stato-proposta { border-left-color: var(--warning); background: #fffbeb; }
+        .turno-item.stato-indisponibile { border-left-color: var(--danger); background: #fef2f2; }
+        .turno-item.stato-scambio { border-left-color: var(--purple); background: #f5f3ff; }
+        .turno-item.stato-scambio_proposto { border-left-color: #0891b2; background: #ecfeff; }
+
+        .badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 0.75rem;
+            font-weight: 700;
+        }
+        .badge-confermato { background: #dcfce7; color: #166534; }
+        .badge-proposta { background: #fef3c7; color: #92400e; }
+        .badge-indisponibile { background: #fee2e2; color: #991b1b; }
+        .badge-scambio { background: #ede9fe; color: #5b21b6; }
+        .badge-scambio_proposto { background: #cffafe; color: #155e75; }
+
+        .turno-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+        /* --- TABLES --- */
+        .table-wrap { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+        th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; }
+        th { background: #f8fafc; font-weight: 700; color: #475569; white-space: nowrap; }
+
+        /* --- CHECKBOX CHIPS --- */
+        .chips-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+        .chip-check {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 10px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: #f8fafc;
+            font-size: 0.85rem;
+            cursor: pointer;
+        }
+        .chip-check input { width: auto; }
+
+        /* --- MODAL --- */
+        .modal-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.55);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+            z-index: 200;
+        }
+        .modal-box {
+            background: #fff;
+            width: 100%;
+            max-width: 460px;
+            border-radius: 14px;
+            padding: 22px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.2);
+        }
+
+        /* --- CHAT FLOTTANTE DI REPARTO --- */
+        #chat-floating-wrapper {
+            position: fixed;
+            right: 20px;
+            bottom: 20px;
+            z-index: 150;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+        }
+        #chat-toggle-btn {
+            width: 58px;
+            height: 58px;
+            border-radius: 50%;
+            background: var(--primary);
+            color: #fff;
+            border: none;
+            box-shadow: 0 8px 24px rgba(37, 99, 235, 0.4);
+            font-size: 1.5rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            transition: transform 0.15s, background 0.15s;
+        }
+        #chat-toggle-btn:hover { background: var(--primary-dark); transform: scale(1.04); }
+        #chat-badge-notifiche {
+            position: absolute;
+            top: -4px;
+            right: -4px;
+            background: #ef4444;
+            color: #fff;
+            font-size: 0.72rem;
+            font-weight: 800;
+            min-width: 22px;
+            height: 22px;
+            padding: 0 6px;
+            border-radius: 999px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 2px solid #fff;
+        }
+        #pannello-chat-reparto {
+            width: 360px;
+            max-width: calc(100vw - 28px);
+            height: 470px;
+            max-height: calc(100vh - 110px);
+            background: #fff;
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            box-shadow: 0 16px 40px rgba(15, 23, 42, 0.22);
+            margin-bottom: 12px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .chat-header {
+            background: var(--primary);
+            color: #fff;
+            padding: 12px 14px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .chat-header-title { font-weight: 700; font-size: 0.95rem; }
+        .chat-header-sub { font-size: 0.72rem; opacity: 0.9; }
+        .chat-channel-bar {
+            padding: 8px 12px;
+            background: #f8fafc;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .chat-channel-bar select {
+            padding: 6px 8px;
+            font-size: 0.85rem;
+        }
+        .chat-messages {
+            flex: 1;
+            overflow-y: auto;
+            padding: 12px;
+            background: #f1f5f9;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .chat-msg {
+            max-width: 84%;
+            padding: 8px 11px;
+            border-radius: 12px;
+            font-size: 0.88rem;
+            background: #fff;
+            border: 1px solid var(--border);
+            align-self: flex-start;
+            word-wrap: break-word;
+        }
+        .chat-msg.mine {
+            background: #dbeafe;
+            border-color: #bfdbfe;
+            align-self: flex-end;
+        }
+        .chat-msg-meta {
+            font-size: 0.72rem;
+            color: var(--muted);
+            margin-bottom: 3px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .chat-msg-del {
+            background: none;
+            border: none;
+            color: #ef4444;
+            cursor: pointer;
+            font-size: 0.75rem;
+            padding: 0 2px;
+        }
+        .chat-input-form {
+            display: flex;
+            gap: 6px;
+            padding: 10px;
+            background: #fff;
+            border-top: 1px solid var(--border);
+        }
+        .chat-input-form input {
+            flex: 1;
+            padding: 8px 10px;
+            font-size: 0.88rem;
+        }
+
+        .alert-info {
+            background: #eff6ff;
+            border: 1px solid #bfdbfe;
+            color: #1e40af;
+            padding: 10px 12px;
+            border-radius: 8px;
+            font-size: 0.85rem;
+            margin-bottom: 12px;
+        }
+    </style>
 </head>
-<body class="bg-gray-100 text-gray-800 font-sans p-4 md:p-8 max-w-5xl mx-auto min-h-screen flex flex-col">
+<body>
 
-    <!-- BARRA HEADER E LOGIN -->
-    <div class="bg-gray-900 text-white p-5 rounded-xl shadow-lg mb-6 flex flex-col md:flex-row items-center justify-between gap-4">
-        <h2 id="header-business" class="text-2xl font-bold flex items-center gap-2">Gestionale Turni 🍔🛵</h2>
+    <!-- 1. SCHERMATA LOGIN / RESET PASSWORD -->
+    <div id="view-auth" class="auth-wrapper">
+        <div class="auth-card">
+            <div class="auth-title">📅 Gestionale Turni</div>
+            <div class="auth-sub">Accedi con le tue credenziali aziendali</div>
 
-        <!-- LOGIN DIRETTO EMAIL + PASSWORD -->
-        <div id="box-login" class="flex flex-col items-end w-full md:w-auto gap-1.5">
-            <form id="form-login" class="flex flex-col md:flex-row gap-2.5 w-full md:w-auto items-center">
-                <input type="email" id="login-email" placeholder="Email" autocomplete="username" required class="text-gray-900 p-2 rounded-lg border-0 w-full md:w-56 outline-none">
-                <input type="password" id="login-password" placeholder="Password" autocomplete="current-password" required class="text-gray-900 p-2 rounded-lg border-0 w-full md:w-44 outline-none">
-                <button type="submit" id="btn-login" class="bg-blue-500 hover:bg-blue-600 transition text-white px-5 py-2 rounded-lg font-bold w-full md:w-auto">Accedi</button>
+            <form id="form-login">
+                <div class="form-group">
+                    <label for="login-email">Email</label>
+                    <input type="email" id="login-email" required placeholder="nome@azienda.it" autocomplete="email">
+                </div>
+                <div class="form-group">
+                    <label for="login-password">Password</label>
+                    <input type="password" id="login-password" required placeholder="••••••••" autocomplete="current-password">
+                </div>
+                <button type="submit" class="btn btn-primary btn-block">Accedi</button>
             </form>
-            <button type="button" onclick="richiediResetPassword()" class="text-xs text-blue-300 hover:text-white underline">Password dimenticata?</button>
-        </div>
 
-        <!-- BARRA UTENTE LOGGATO -->
-        <div id="user-info" class="hidden flex-col md:flex-row items-center gap-2 w-full md:w-auto flex-wrap justify-end">
-            <span id="nome-loggato" class="text-base font-medium"></span>
-            <button type="button" id="btn-aggiorna-app" onclick="aggiornaDatiDashboard()" class="bg-slate-700 hover:bg-slate-600 transition text-white px-3 py-1.5 rounded-lg font-bold text-sm">🔄 Aggiorna</button>
-            <button type="button" id="btn-attiva-notifiche" onclick="gestisciNotifichePush()" class="hidden bg-indigo-600 hover:bg-indigo-700 transition text-white px-3 py-1.5 rounded-lg font-bold text-sm">🔔 Attiva Notifiche</button>
-            <button type="button" id="btn-cambia-password" onclick="apriCambioPassword()" class="hidden bg-amber-600 hover:bg-amber-700 transition text-white px-3 py-1.5 rounded-lg font-bold text-sm">🔑 Password</button>
-            <button type="button" id="btn-torna-superadmin" onclick="tornaSuperAdmin()" class="hidden bg-purple-600 hover:bg-purple-700 transition text-white px-3 py-1.5 rounded-lg font-bold text-sm">👑 Torna a Super Admin</button>
-            <button type="button" onclick="eseguiLogout()" class="bg-red-500 hover:bg-red-600 transition text-white px-3.5 py-1.5 rounded-lg font-bold text-sm">Esci</button>
+            <div style="margin-top: 14px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+                <button type="button" class="link-btn" onclick="apriModalPasswordDimenticata()">Password dimenticata?</button>
+                <button type="button" class="link-btn" onclick="apriModalReinviaVerifica()">Reinvia email attivazione</button>
+            </div>
         </div>
     </div>
 
-    <div id="contenuto-app" class="hidden space-y-6 flex-1">
-
-        <!-- SEZIONE SUPER ADMIN -->
-        <div id="sezione-superadmin" class="hidden space-y-6">
-            <div class="bg-white p-6 rounded-xl shadow-md border-t-4 border-purple-700">
-                <h3 class="text-xl font-bold mb-1 text-gray-900">👑 Crea Nuova Attività</h3>
-                <p class="text-sm text-gray-500 mb-4">Assegna codice, nome e credenziali iniziali del Titolare.</p>
-                <form id="form-nuova-azienda" class="grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
+    <!-- 2. CONSOLE SUPER ADMIN -->
+    <div id="view-superadmin" class="hidden">
+        <div class="topbar">
+            <div class="topbar-inner">
+                <div class="brand">
+                    <span class="brand-emoji">🛡️</span>
                     <div>
-                        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Codice *</label>
-                        <input type="number" id="sa-codice" min="1" placeholder="es. 2" required class="w-full border p-2 rounded-lg font-bold bg-yellow-50 border-yellow-400">
+                        <div class="brand-name">Console Super Admin</div>
+                        <div class="brand-meta">Gestione multi-azienda e attivazione locali</div>
                     </div>
-                    <div class="md:col-span-2">
-                        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Nome Attività *</label>
-                        <input type="text" id="sa-nome" placeholder="es. Pizzeria Da Mario" required class="w-full border p-2 rounded-lg">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Emoji</label>
-                        <input type="text" id="sa-emoji" value="🍕" class="w-full border p-2 rounded-lg">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Email Titolare *</label>
-                        <input type="email" id="sa-email" placeholder="titolare@locale.it" required class="w-full border p-2 rounded-lg">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Password (min 8) *</label>
-                        <input type="password" id="sa-password" minlength="8" placeholder="Min. 8 caratteri" required class="w-full border p-2 rounded-lg">
-                    </div>
-                    <div class="md:col-span-6 flex justify-end mt-1">
-                        <button type="submit" class="bg-purple-700 hover:bg-purple-800 transition text-white px-6 py-2.5 rounded-lg font-bold shadow-sm">➕ Crea Attività</button>
-                    </div>
-                </form>
-            </div>
-
-            <div class="bg-white p-6 rounded-xl shadow-md border-t-4 border-gray-900">
-                <div class="flex justify-between items-center mb-4">
-                    <h3 class="text-xl font-bold text-gray-900">🏢 Attività Registrate</h3>
-                    <button type="button" onclick="caricaAziendeSuperAdmin()" class="text-sm bg-gray-100 hover:bg-gray-200 px-3 py-1.5 rounded-lg font-semibold">🔄 Aggiorna</button>
                 </div>
-                <div class="overflow-x-auto">
-                    <table class="w-full text-left border-collapse text-sm">
-                        <thead>
-                            <tr class="border-b bg-gray-100 text-gray-600">
-                                <th class="p-3">Codice</th>
-                                <th class="p-3">Attività</th>
-                                <th class="p-3">Email Titolare</th>
-                                <th class="p-3 text-center">Utenti</th>
-                                <th class="p-3 text-center">Turni</th>
-                                <th class="p-3 text-right">Azioni</th>
-                            </tr>
-                        </thead>
-                        <tbody id="tabella-aziende-sa"></tbody>
-                    </table>
+                <div class="topbar-actions">
+                    <button class="btn btn-outline btn-sm" onclick="eseguiLogout()">Esci</button>
                 </div>
             </div>
         </div>
 
-        <!-- SEZIONE MANAGER -->
-        <div id="sezione-manager" class="hidden space-y-6">
-            <!-- RICHIESTE IN ATTESA DI APPROVAZIONE -->
-            <div id="box-richieste-attesa" class="bg-white p-6 rounded-xl shadow-md border-t-4 border-amber-500">
-                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
-                    <div class="flex items-center gap-2.5">
-                        <h3 class="text-xl font-bold text-gray-900">🔔 Richieste in Attesa di Approvazione</h3>
-                        <span id="badge-conteggio-richieste" class="bg-gray-200 text-gray-700 text-xs font-extrabold px-2.5 py-1 rounded-full">0</span>
+        <div class="container">
+            <div class="card">
+                <div class="card-title">➕ Crea Nuova Attività / Locale</div>
+                <form id="form-sa-nuova-azienda" class="grid-3">
+                    <div class="form-group">
+                        <label>Codice Attività (#)</label>
+                        <input type="number" id="sa-codice" min="1" required placeholder="Es. 101">
                     </div>
-                    <span class="text-xs text-gray-500">Disponibilità proposte dallo staff e scambi turno da autorizzare (tutti i mesi)</span>
-                </div>
-                <div id="lista-richieste-attesa" class="space-y-2.5">
-                    <div class="text-sm text-gray-500 bg-gray-50 border border-dashed rounded-lg p-3 text-center">Nessuna richiesta in attesa di approvazione.</div>
-                </div>
-            </div>
-
-            <!-- CREA TURNO -->
-            <div class="bg-white p-6 rounded-xl shadow-md border-t-4 border-gray-900">
-                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
-                    <h3 class="text-xl font-bold">👑 Assegna un Nuovo Turno</h3>
-                    <span class="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">🛡️ Controllo conflitti, mezzi & riposo 11h CCNL attivo</span>
-                </div>
-                <form id="form-turno" class="flex flex-col md:flex-row gap-3 items-start md:items-center flex-wrap">
-                    <input type="date" id="giorno" required class="border p-2 rounded-lg w-full md:w-auto">
-                    <input type="text" id="orario" placeholder="es. 18:00 - 23:00" required class="border p-2 rounded-lg w-full md:w-auto">
-                    <select id="selettore-dipendente" onchange="aggiornaCompitiTurno()" required class="border p-2 rounded-lg w-full md:w-auto">
-                        <option value="">-- Scegli dipendente --</option>
-                    </select>
-                    <select id="selettore-compito-turno" onchange="controllaReparto()" class="hidden border p-2 rounded-lg w-full md:w-auto bg-amber-50 border-amber-400 font-semibold text-amber-900"></select>
-                    <select id="selettore-veicolo" class="hidden border p-2 rounded-lg w-full md:w-auto bg-yellow-50 border-yellow-400 font-medium">
-                        <option value="">-- Nessun Mezzo --</option>
-                    </select>
-                    <select id="settimane-ricorrenza" class="border p-2 rounded-lg w-full md:w-auto bg-blue-50 border-blue-300 font-semibold text-blue-900">
-                        <option value="1">Singolo Turno</option>
-                        <option value="2">🔄 Ripeti per 2 settimane</option>
-                        <option value="4">🔄 Ripeti per 4 settimane (1 mese)</option>
-                    </select>
-                    <button type="submit" class="bg-green-500 hover:bg-green-600 transition text-white px-6 py-2 rounded-lg font-bold shadow-sm">Salva Turno</button>
+                    <div class="form-group">
+                        <label>Nome Locale</label>
+                        <input type="text" id="sa-nome" required placeholder="Es. Pizzeria Da Mario">
+                    </div>
+                    <div class="form-group">
+                        <label>Emoji</label>
+                        <input type="text" id="sa-emoji" value="🍕" maxlength="4">
+                    </div>
+                    <div class="form-group">
+                        <label>Email Titolare (Manager)</label>
+                        <input type="email" id="sa-email" required placeholder="titolare@locale.it">
+                    </div>
+                    <div class="form-group">
+                        <label>Password Iniziale (opz. se email attiva)</label>
+                        <input type="password" id="sa-pass" minlength="8" placeholder="Min. 8 caratteri">
+                    </div>
+                    <div class="form-group" style="display:flex; align-items:end;">
+                        <button type="submit" class="btn btn-primary btn-block">Crea Attività</button>
+                    </div>
                 </form>
             </div>
 
-            <!-- REPORT MENSILE -->
-            <div class="bg-white p-6 rounded-xl shadow-md border-t-4 border-indigo-600">
-                <div class="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-4">
-                    <div>
-                        <h3 class="text-xl font-bold text-gray-900">📊 Report Mensile Ore & Export Consulente</h3>
-                        <p id="sottotitolo-report-ccnl" class="text-xs text-gray-500 mt-0.5"></p>
-                    </div>
-                    <div class="flex flex-wrap items-center gap-2">
-                        <label class="text-xs font-bold text-gray-500 uppercase">Mese:</label>
-                        <input type="month" id="selettore-mese-stats" onchange="caricaStatisticheMensili()" class="border p-2 rounded-lg text-sm bg-gray-50 font-bold text-indigo-700">
-                        <button type="button" onclick="esportaStatisticheExcel()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-lg font-bold text-xs sm:text-sm">📗 Esporta Excel (.xlsx)</button>
-                        <button type="button" onclick="esportaStatistichePDF()" class="bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 rounded-lg font-bold text-xs sm:text-sm">📕 Esporta PDF</button>
-                    </div>
-                </div>
-                <div class="overflow-x-auto">
-                    <table class="w-full text-left border-collapse text-sm">
+            <div class="card">
+                <div class="card-title">🏢 Attività Registrate</div>
+                <div class="table-wrap">
+                    <table>
                         <thead>
-                            <tr class="border-b bg-gray-100 text-gray-600 text-xs uppercase">
-                                <th class="p-3">Dipendente</th>
-                                <th class="p-3">Compiti</th>
-                                <th class="p-3 text-center">Turni</th>
-                                <th class="p-3 text-right">Ordinarie</th>
-                                <th id="th-ore-notturne" class="p-3 text-right text-indigo-700">Notturne</th>
-                                <th class="p-3 text-right text-sky-700">Domenicali</th>
-                                <th class="p-3 text-right text-amber-700">Festive</th>
-                                <th class="p-3 text-right text-purple-700">Nott. Festive</th>
-                                <th class="p-3 text-right font-bold text-gray-900">Totale Ore</th>
+                            <tr>
+                                <th>Codice</th>
+                                <th>Attività</th>
+                                <th>Email Titolare</th>
+                                <th>Utenti</th>
+                                <th>Turni</th>
+                                <th>Azioni</th>
                             </tr>
                         </thead>
-                        <tbody id="tabella-statistiche"></tbody>
+                        <tbody id="sa-lista-aziende"></tbody>
                     </table>
                 </div>
             </div>
+        </div>
+    </div>
 
-            <!-- PROFILO CCNL & REPARTI -->
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div class="bg-white p-6 rounded-xl shadow-md border-t-4 border-emerald-600">
-                    <h3 class="text-xl font-bold mb-4">⚙️ Profilo Attività & CCNL</h3>
-                    <form id="form-impostazioni" class="space-y-3">
-                        <div class="flex gap-2">
-                            <input type="text" id="set-nome-business" required class="flex-1 border p-2 rounded-lg" placeholder="Nome Attività">
-                            <input type="text" id="set-emoji-business" required class="w-20 text-center border p-2 rounded-lg" placeholder="Emoji">
+    <!-- 3. APPLICAZIONE PRINCIPALE (MANAGER & STAFF) -->
+    <div id="view-app" class="hidden">
+        <div id="impersonate-banner" class="impersonate-bar hidden">
+            <span>🛡️ Stai operando come Titolare all'interno di questa attività</span>
+            <button class="btn btn-sm" style="background:#fff; color:#7c3aed;" onclick="tornaSuperAdmin()">Torna a Super Admin</button>
+        </div>
+
+        <div class="topbar">
+            <div class="topbar-inner">
+                <div class="brand">
+                    <span class="brand-emoji" id="app-emoji">🏢</span>
+                    <div>
+                        <div class="brand-name" id="app-nome-business">Gestionale Turni</div>
+                        <div class="brand-meta" id="app-user-meta">Utente</div>
+                    </div>
+                </div>
+                <div class="topbar-actions">
+                    <button id="btn-push-toggle" class="btn btn-outline btn-sm" onclick="togglePushNotifications()">🔔 Attiva Notifiche</button>
+                    <button class="btn btn-outline btn-sm" onclick="apriModalCambiaPassword()">🔑 Password</button>
+                    <button class="btn btn-outline btn-sm" onclick="eseguiLogout()">Esci</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="container">
+            <div class="tabs">
+                <button class="tab-btn active" data-tab="tab-bacheca" onclick="cambiaTab('tab-bacheca')">📅 Bacheca Turni</button>
+                <button class="tab-btn" data-tab="tab-nuovo" onclick="cambiaTab('tab-nuovo')" id="label-tab-nuovo">➕ Assegna Turno</button>
+                <button class="tab-btn" data-tab="tab-scambi" onclick="cambiaTab('tab-scambi')">
+                    🔄 Scambi <span id="badge-scambi" class="pill-count hidden">0</span>
+                </button>
+                <button class="tab-btn manager-only hidden" data-tab="tab-statistiche" onclick="cambiaTab('tab-statistiche')">📊 Statistiche & Ore</button>
+                <button class="tab-btn manager-only hidden" data-tab="tab-gestione" onclick="cambiaTab('tab-gestione')">⚙️ Gestione Locale</button>
+            </div>
+
+            <!-- TAB: BACHECA TURNI -->
+            <div id="tab-bacheca" class="tab-panel">
+                <div class="card">
+                    <div class="filters-bar">
+                        <div>
+                            <label>Periodo</label>
+                            <select id="filtro-periodo" onchange="renderTurni()">
+                                <option value="settimana">Questa Settimana</option>
+                                <option value="prossimi14">Prossimi 14 Giorni</option>
+                                <option value="mese">Questo Mese</option>
+                                <option value="tutti">Tutti i Turni</option>
+                            </select>
                         </div>
                         <div>
-                            <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Contratto Collettivo Applicato (CCNL)</label>
-                            <select id="set-ccnl" onchange="aggiornaAnteprimaCcnlForm()" class="w-full border p-2 rounded-lg bg-emerald-50/60 border-emerald-300 font-semibold text-gray-800">
-                                <option value="fipe">CCNL Pubblici Esercizi / Ristorazione (FIPE)</option>
-                                <option value="commercio">CCNL Terziario / Commercio (Confcommercio)</option>
-                                <option value="logistica">CCNL Logistica / Trasporti / Rider</option>
+                            <label>Reparto</label>
+                            <select id="filtro-reparto" onchange="renderTurni()">
+                                <option value="">Tutti i reparti</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label>Dipendente</label>
+                            <select id="filtro-utente" onchange="renderTurni()">
+                                <option value="">Tutti</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label>Stato</label>
+                            <select id="filtro-stato" onchange="renderTurni()">
+                                <option value="">Tutti gli stati</option>
+                                <option value="confermato">Confermati</option>
+                                <option value="proposta">Proposte da confermare</option>
+                                <option value="indisponibile">Assenze / Indisponibilità</option>
+                                <option value="scambio">In scambio</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div id="lista-turni-container"></div>
+                </div>
+            </div>
+
+            <!-- TAB: NUOVO TURNO / PROPOSTA / ASSENZA -->
+            <div id="tab-nuovo" class="tab-panel hidden">
+                <div class="card">
+                    <div class="card-title" id="titolo-form-turno">➕ Nuovo Turno</div>
+                    <form id="form-nuovo-turno" class="grid-2">
+                        <div class="form-group">
+                            <label>Tipo Inserimento</label>
+                            <select id="turno-stato" onchange="aggiornaCampiFormTurno()"></select>
+                        </div>
+                        <div class="form-group manager-only hidden" id="wrap-turno-utente">
+                            <label>Dipendente</label>
+                            <select id="turno-utente" onchange="aggiornaRepartiPerUtente()"></select>
+                        </div>
+                        <div class="form-group">
+                            <label>Data</label>
+                            <input type="date" id="turno-giorno" required>
+                        </div>
+                        <div class="form-group">
+                            <label>Fascia Oraria (es. 18:00 - 23:30)</label>
+                            <input type="text" id="turno-orario" required placeholder="18:00 - 23:30">
+                        </div>
+                        <div class="form-group" id="wrap-turno-reparto">
+                            <label>Reparto / Mansione</label>
+                            <select id="turno-reparto" onchange="aggiornaVisibilitaVeicolo()"></select>
+                        </div>
+                        <div class="form-group hidden" id="wrap-turno-veicolo">
+                            <label>Veicolo / Mezzo Assegnato</label>
+                            <select id="turno-veicolo">
+                                <option value="">-- Nessun veicolo --</option>
+                            </select>
+                        </div>
+                        <div class="form-group manager-only hidden">
+                            <label>Ripeti per settimane (1 = singolo)</label>
+                            <input type="number" id="turno-ricorrenza" min="1" max="12" value="1">
+                        </div>
+                        <div class="form-group" style="display:flex; align-items:end;">
+                            <button type="submit" class="btn btn-primary btn-block">Salva</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- TAB: SCAMBI TURNO -->
+            <div id="tab-scambi" class="tab-panel hidden">
+                <div class="card">
+                    <div class="card-title">🔄 Bacheca Scambi & Sostituzioni</div>
+                    <p style="font-size:0.88rem; color:var(--muted); margin-bottom:14px;">
+                        Qui trovi i turni messi in scambio dai colleghi del tuo stesso reparto e le proposte di sostituzione in attesa di approvazione del Titolare.
+                    </p>
+                    <div id="lista-scambi-container"></div>
+                </div>
+            </div>
+
+            <!-- TAB: STATISTICHE & ORE (MANAGER) -->
+            <div id="tab-statistiche" class="tab-panel hidden">
+                <div class="card">
+                    <div class="card-title">
+                        <span>📊 Riepilogo Ore & Maggiorazioni CCNL</span>
+                        <div style="display:flex; gap:8px; align-items:center;">
+                            <input type="month" id="stats-mese" onchange="caricaStatistiche()" style="width:auto;">
+                            <button class="btn btn-success btn-sm" onclick="esportaStatisticheCSV()">⬇️ Esporta CSV</button>
+                        </div>
+                    </div>
+                    <div id="stats-ccnl-info" class="alert-info"></div>
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Dipendente</th>
+                                    <th>Reparti</th>
+                                    <th>Turni</th>
+                                    <th>Ordinarie</th>
+                                    <th>Notturne</th>
+                                    <th>Domenicali</th>
+                                    <th>Festive</th>
+                                    <th>Nott. Festive</th>
+                                    <th>Totale Ore</th>
+                                </tr>
+                            </thead>
+                            <tbody id="stats-riepilogo-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-title">📋 Dettaglio Turni del Mese</div>
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Data</th>
+                                    <th>Dipendente</th>
+                                    <th>Reparto</th>
+                                    <th>Orario</th>
+                                    <th>Mezzo</th>
+                                    <th>Ord.</th>
+                                    <th>Nott.</th>
+                                    <th>Dom.</th>
+                                    <th>Fest.</th>
+                                    <th>Totale</th>
+                                </tr>
+                            </thead>
+                            <tbody id="stats-dettaglio-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB: GESTIONE LOCALE (MANAGER) -->
+            <div id="tab-gestione" class="tab-panel hidden">
+                <!-- Impostazioni Attività & CCNL -->
+                <div class="card">
+                    <div class="card-title">🏪 Impostazioni Attività & CCNL</div>
+                    <form id="form-impostazioni" class="grid-3">
+                        <div class="form-group">
+                            <label>Nome Attività</label>
+                            <input type="text" id="imp-nome" required>
+                        </div>
+                        <div class="form-group">
+                            <label>Emoji</label>
+                            <input type="text" id="imp-emoji" maxlength="4">
+                        </div>
+                        <div class="form-group">
+                            <label>CCNL di Riferimento</label>
+                            <select id="imp-ccnl">
+                                <option value="fipe">CCNL Pubblici Esercizi / Ristorazione (FIPE - Nott. 24-06)</option>
+                                <option value="commercio">CCNL Terziario / Commercio (Confcommercio - Nott. 22-06)</option>
+                                <option value="logistica">CCNL Logistica / Trasporti / Rider (Nott. 22-06)</option>
                                 <option value="custom_24">Personalizzato (Notturno 24:00 - 06:00)</option>
                                 <option value="custom_22">Personalizzato (Notturno 22:00 - 06:00)</option>
                             </select>
-                            <p id="anteprima-regole-ccnl" class="text-[11px] text-emerald-800 mt-1 font-medium"></p>
                         </div>
-                        <div>
-                            <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Festa Santo Patrono (Opzionale, GG/MM)</label>
-                            <input type="text" id="set-santo-patrono" maxlength="5" placeholder="es. 25/04" class="w-full border p-2 rounded-lg text-sm">
+                        <div class="form-group">
+                            <label>Santo Patrono (GG/MM)</label>
+                            <input type="text" id="imp-patrono" placeholder="Es. 29/06" maxlength="5">
                         </div>
-                        <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 px-4 rounded-lg w-full">Salva Impostazioni</button>
+                        <div class="form-group" style="display:flex; align-items:end;">
+                            <button type="submit" class="btn btn-primary btn-block">Salva Impostazioni</button>
+                        </div>
                     </form>
                 </div>
 
-                <div class="bg-white p-6 rounded-xl shadow-md border-t-4 border-amber-500">
-                    <h3 class="text-xl font-bold mb-4">🏷️ Gestione Reparti / Compiti</h3>
-                    <form id="form-nuovo-reparto" class="flex flex-wrap sm:flex-nowrap gap-2 mb-4 items-center">
-                        <input type="text" id="nuovo-reparto-nome" required class="border p-2 rounded-lg flex-1 min-w-0" placeholder="es. Sala, Cucina, Rider">
-                        <label class="flex items-center gap-1.5 text-xs font-bold cursor-pointer bg-yellow-50 border border-yellow-300 px-3 py-2 rounded-lg whitespace-nowrap">
-                            <input type="checkbox" id="nuovo-reparto-veicolo" class="rounded"> 🚗 Mezzo
-                        </label>
-                        <button type="submit" class="bg-amber-500 hover:bg-amber-600 text-white px-5 py-2 rounded-lg font-bold">+</button>
-                    </form>
-                    <table class="w-full text-left text-sm"><tbody id="tabella-reparti"></tbody></table>
-                </div>
-            </div>
+                <!-- Reparti & Mezzi -->
+                <div class="grid-2">
+                    <div class="card">
+                        <div class="card-title">🧩 Reparti / Mansioni</div>
+                        <form id="form-nuovo-reparto" style="display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
+                            <input type="text" id="rep-nome" placeholder="Es. Sala, Cucina, Delivery" required style="flex:1; min-width:140px;">
+                            <label class="chip-check" style="margin:0;">
+                                <input type="checkbox" id="rep-veicolo"> Richiede mezzo
+                            </label>
+                            <button type="submit" class="btn btn-primary btn-sm">Aggiungi</button>
+                        </form>
+                        <div id="lista-reparti-gestione"></div>
+                    </div>
 
-            <!-- PERSONALE & VEICOLI -->
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div class="bg-white p-6 rounded-xl shadow-md border-t-4 border-blue-600 overflow-x-auto">
-                    <h3 class="text-xl font-bold mb-4">👥 Personale (Multi-Compito)</h3>
-                    <form id="form-nuovo-utente" class="space-y-2.5 mb-4">
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            <input type="text" id="nuovo-nome" placeholder="Nome e Cognome" required class="border p-2 rounded-lg">
-                            <input type="email" id="nuova-email" placeholder="Email di accesso" required class="border p-2 rounded-lg">
-                            <select id="nuovo-ruolo" class="border p-2 rounded-lg bg-white"><option value="staff">Staff</option><option value="manager">Manager</option></select>
-                            <input type="password" id="nuova-password" minlength="8" placeholder="Password (min 8)" required class="border p-2 rounded-lg">
-                        </div>
-                        <div class="bg-gray-50 border border-gray-200 rounded-lg p-2.5">
-                            <div class="text-xs font-bold text-gray-500 uppercase mb-1.5">Compiti / reparti:</div>
-                            <div id="nuovo-reparto-checkboxes" class="flex flex-wrap gap-2"></div>
-                        </div>
-                        <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-bold">+ Aggiungi Dipendente</button>
-                    </form>
-                    <table class="w-full text-left text-sm"><tbody id="tabella-utenti"></tbody></table>
-                </div>
-
-                <div class="bg-white p-6 rounded-xl shadow-md border-t-4 border-purple-600 overflow-x-auto">
-                    <h3 class="text-xl font-bold mb-4">🛵 Risorse / Veicoli</h3>
-                    <form id="form-nuovo-veicolo" class="flex gap-2 mb-4">
-                        <input type="text" id="nuovo-veicolo-nome" placeholder="Nome" required class="border p-2 rounded-lg flex-1 min-w-0">
-                        <select id="nuovo-veicolo-tipo" class="border p-2 rounded-lg bg-white"><option value="Moto">Moto</option><option value="Auto">Auto</option></select>
-                        <button type="submit" class="bg-purple-600 hover:bg-purple-700 text-white px-5 py-2 rounded-lg font-bold">+</button>
-                    </form>
-                    <table class="w-full text-left text-sm"><tbody id="tabella-veicoli"></tbody></table>
-                </div>
-            </div>
-
-            <!-- PRIVACY & GDPR SELF-SERVICE -->
-            <div class="bg-white p-6 rounded-xl shadow-md border-t-4 border-slate-700 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                <div>
-                    <h3 class="text-lg font-bold text-gray-900">🔒 Privacy & Gestione Dati Aziendali (GDPR)</h3>
-                    <p class="text-xs text-gray-500 mt-0.5">Esporta in qualsiasi momento l'archivio completo (Art. 20 GDPR) o elimina definitivamente l'attività e tutti i dati associati (Art. 17 GDPR).</p>
-                </div>
-                <div class="flex flex-wrap gap-2">
-                    <button type="button" onclick="esportaArchivioGDPR()" class="bg-slate-700 hover:bg-slate-800 text-white px-4 py-2 rounded-lg font-bold text-sm">📦 Esporta Archivio JSON</button>
-                    <button type="button" onclick="eliminaAziendaGDPR()" class="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg font-bold text-sm">🗑️ Elimina Attività e Dati</button>
-                </div>
-            </div>
-        </div>
-
-        <!-- SEZIONE STAFF -->
-        <div id="sezione-staff" class="hidden space-y-6 mb-6">
-            <div class="bg-white p-6 rounded-xl shadow-md border-t-4 border-green-600">
-                <h3 class="text-xl font-bold mb-2">✋ Proponi Disponibilità</h3>
-                <form id="form-proponi-turno" class="flex flex-col md:flex-row gap-3 flex-wrap">
-                    <input type="date" id="giorno-proposta" required class="border p-2 rounded-lg w-full md:w-auto">
-                    <input type="text" id="orario-proposta" placeholder="es. 18:00 - 23:00" required class="border p-2 rounded-lg w-full md:w-auto">
-                    <select id="compito-proposta" class="hidden border p-2 rounded-lg w-full md:w-auto bg-amber-50 border-amber-300 font-semibold text-amber-900"></select>
-                    <select id="settimane-ricorrenza-proposta" class="border p-2 rounded-lg text-green-900 bg-green-50">
-                        <option value="1">Singolo Turno</option>
-                        <option value="2">🔄 Ripeti per 2 sett.</option>
-                        <option value="4">🔄 Ripeti per 1 mese</option>
-                    </select>
-                    <button type="submit" class="bg-green-500 hover:bg-green-600 text-white px-6 py-2 rounded-lg font-bold">Invia</button>
-                </form>
-            </div>
-
-            <div class="bg-white p-6 rounded-xl shadow-md border-t-4 border-red-600">
-                <h3 class="text-xl font-bold mb-2">🚫 Segnala Indisponibilità / Ferie</h3>
-                <form id="form-indisponibilita" class="flex flex-col md:flex-row gap-3">
-                    <input type="date" id="giorno-assenza" required class="border p-2 rounded-lg w-full md:w-auto">
-                    <input type="text" id="motivo-assenza" placeholder="Motivo (es. Ferie)" required class="border p-2 rounded-lg w-full md:w-auto">
-                    <button type="submit" class="bg-red-500 hover:bg-red-600 text-white px-6 py-2 rounded-lg font-bold">Registra</button>
-                </form>
-            </div>
-        </div>
-
-        <!-- CHAT DI REPARTO IN TEMPO REALE -->
-        <div id="sezione-chat-reparto" class="hidden bg-white p-6 rounded-xl shadow-md border-t-4 border-sky-600">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4 pb-3 border-b">
-                <div class="flex items-center gap-2.5">
-                    <h3 class="text-xl font-bold text-gray-900">💬 Chat di Reparto</h3>
-                    <span id="badge-chat-stato" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">● In tempo reale</span>
-                </div>
-                <span class="text-xs text-gray-500">Visibile solo ai colleghi del reparto selezionato e al Titolare</span>
-            </div>
-
-            <!-- Schede reparti abilitati -->
-            <div id="chat-tabs-reparti" class="flex flex-wrap gap-2 mb-4"></div>
-
-            <!-- Box messaggi -->
-            <div id="chat-box-messaggi" class="h-72 overflow-y-auto bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5 mb-3 flex flex-col">
-                <div class="text-sm text-gray-400 text-center my-auto">Seleziona un reparto per aprire la chat.</div>
-            </div>
-
-            <!-- Invio nuovo messaggio -->
-            <form id="form-invia-chat" class="flex gap-2">
-                <input type="text" id="chat-input-testo" maxlength="1000" placeholder="Scrivi un messaggio al reparto..." required class="flex-1 border border-gray-300 p-2.5 rounded-lg text-sm outline-none focus:border-sky-500">
-                <button type="submit" id="btn-invia-chat" class="bg-sky-600 hover:bg-sky-700 transition text-white px-5 py-2.5 rounded-lg font-bold text-sm">Invia</button>
-            </form>
-        </div>
-
-        <!-- BACHECA TURNI -->
-        <div id="bacheca-turni" class="bg-white p-6 rounded-xl shadow-md">
-            <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6 pb-4 border-b">
-                <div class="flex flex-wrap items-center gap-3">
-                    <h3 class="text-xl font-bold">📅 Bacheca Turni</h3>
-                    <div class="flex bg-gray-200 p-1 rounded-lg border">
-                        <button type="button" onclick="cambiaVista('lista')" id="btn-vista-lista" class="px-4 py-1.5 rounded bg-white shadow-sm font-bold text-sm">📋 Lista</button>
-                        <button type="button" onclick="cambiaVista('calendario')" id="btn-vista-calendario" class="px-4 py-1.5 rounded text-gray-500 hover:text-gray-800 font-bold text-sm">📅 Calendario</button>
+                    <div class="card">
+                        <div class="card-title">🛵 Veicoli / Mezzi Aziendali</div>
+                        <form id="form-nuovo-veicolo" style="display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
+                            <input type="text" id="vei-nome" placeholder="Es. Scooter 1, Furgone" required style="flex:1; min-width:130px;">
+                            <select id="vei-tipo" style="width:auto;">
+                                <option value="Scooter">Scooter</option>
+                                <option value="Auto">Auto</option>
+                                <option value="Furgone">Furgone</option>
+                                <option value="E-Bike">E-Bike</option>
+                            </select>
+                            <button type="submit" class="btn btn-primary btn-sm">Aggiungi</button>
+                        </form>
+                        <div id="lista-veicoli-gestione"></div>
                     </div>
                 </div>
-                <div class="flex flex-wrap items-center gap-3 w-full md:w-auto">
-                    <input type="month" id="mese-calendario" class="border p-2 rounded-lg text-sm font-bold bg-gray-50" onchange="caricaTurni()">
-                    <select id="filtro-reparto" onchange="caricaTurni()" class="border p-2 rounded-lg text-sm bg-gray-50">
-                        <option value="Tutti">🔍 Tutti i Reparti</option>
-                    </select>
-                    <label class="flex items-center gap-2 text-sm font-semibold cursor-pointer bg-gray-100 px-3 py-2 rounded-lg">
-                        <input type="checkbox" id="filtro-miei" onchange="caricaTurni()" class="rounded"> 👤 Solo i miei turni
-                    </label>
+
+                <!-- Team & Dipendenti -->
+                <div class="card">
+                    <div class="card-title">👥 Team & Dipendenti</div>
+                    <form id="form-nuovo-utente" style="margin-bottom:18px; padding-bottom:16px; border-bottom:1px solid var(--border);">
+                        <div class="grid-3">
+                            <div class="form-group">
+                                <label>Nome e Cognome</label>
+                                <input type="text" id="ut-nome" required placeholder="Mario Rossi">
+                            </div>
+                            <div class="form-group">
+                                <label>Email (riceverà link attivazione)</label>
+                                <input type="email" id="ut-email" required placeholder="mario@email.it">
+                            </div>
+                            <div class="form-group">
+                                <label>Ruolo</label>
+                                <select id="ut-ruolo">
+                                    <option value="staff">Dipendente (Staff)</option>
+                                    <option value="manager">Manager / Titolare</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Password iniziale (opzionale)</label>
+                                <input type="password" id="ut-pass" minlength="8" placeholder="Lascia vuoto per invito email">
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label>Reparti Abilitati</label>
+                            <div id="ut-reparti-checks" class="chips-grid"></div>
+                        </div>
+                        <button type="submit" class="btn btn-primary">➕ Aggiungi al Team</button>
+                    </form>
+
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Nome</th>
+                                    <th>Email</th>
+                                    <th>Ruolo</th>
+                                    <th>Reparti</th>
+                                    <th>Stato</th>
+                                    <th>Azioni</th>
+                                </tr>
+                            </thead>
+                            <tbody id="lista-utenti-gestione"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- GDPR & Privacy -->
+                <div class="card">
+                    <div class="card-title">🔒 Privacy & GDPR</div>
+                    <p style="font-size:0.88rem; color:var(--muted); margin-bottom:12px;">
+                        Esporta tutti i dati della tua attività in formato JSON oppure elimina definitivamente l'intero account aziendale.
+                    </p>
+                    <div style="display:flex; flex-wrap:wrap; gap:10px;">
+                        <a href="/api/azienda/export-gdpr" class="btn btn-outline">⬇️ Esporta Dati Azienda (JSON)</a>
+                        <button type="button" class="btn btn-danger" onclick="apriModalEliminaGdpr()">🗑️ Elimina Definitivamente Attività</button>
+                    </div>
                 </div>
             </div>
-            <div id="lista-turni" class="flex flex-col gap-4"></div>
-            <div id="calendario-turni" class="hidden overflow-x-auto"></div>
+        </div>
+
+        <!-- NUVOLETTA FLOTTANTE CHAT DI REPARTO -->
+        <div id="chat-floating-wrapper" class="hidden">
+            <div id="pannello-chat-reparto" class="hidden">
+                <div class="chat-header">
+                    <div>
+                        <div class="chat-header-title">💬 Chat di Reparto</div>
+                        <div class="chat-header-sub">Pulizia automatica a fine mese</div>
+                    </div>
+                    <button type="button" class="btn btn-sm" style="background:rgba(255,255,255,0.2); color:#fff;" onclick="toggleChatPanel(false)" title="Riduci">✕</button>
+                </div>
+                <div class="chat-channel-bar">
+                    <span style="font-size:0.8rem; font-weight:700; color:#475569;">Canale:</span>
+                    <select id="chat-select-canale" onchange="cambiaCanaleChat()"></select>
+                </div>
+                <div id="chat-messages-box" class="chat-messages"></div>
+                <form id="form-invia-chat" class="chat-input-form">
+                    <input type="text" id="chat-input-testo" maxlength="1000" placeholder="Scrivi al reparto..." autocomplete="off" required>
+                    <button type="submit" class="btn btn-primary btn-sm">Invia</button>
+                </form>
+            </div>
+
+            <button type="button" id="chat-toggle-btn" onclick="toggleChatPanel()" title="Apri Chat di Reparto">
+                💬
+                <span id="chat-badge-notifiche" class="hidden">0</span>
+            </button>
         </div>
     </div>
 
-    <!-- MODALE MODIFICA UTENTE (COMPITI + EMAIL) -->
-    <div id="modal-compiti" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-        <div class="bg-white rounded-xl shadow-xl max-w-md w-full p-6 border-t-4 border-blue-600">
-            <h3 class="text-lg font-bold text-gray-900 mb-1">✏️ Modifica Dipendente</h3>
-            <p id="modal-compiti-nome" class="text-sm text-gray-500 mb-3"></p>
-            <div class="mb-4">
-                <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Email di accesso</label>
-                <input type="email" id="modal-compiti-email" class="w-full border p-2 rounded-lg text-sm">
+    <!-- MODAL GENERICO -->
+    <div id="modal-backdrop" class="modal-backdrop hidden">
+        <div class="modal-box">
+            <div class="card-title">
+                <span id="modal-title">Titolo</span>
+                <button type="button" class="btn btn-outline btn-sm" onclick="chiudiModal()">✕</button>
             </div>
-            <div class="text-xs font-bold text-gray-500 uppercase mb-1.5">Compiti / Reparti abilitati:</div>
-            <div id="modal-compiti-lista" class="flex flex-wrap gap-2 mb-5"></div>
-            <div class="flex justify-end gap-2">
-                <button type="button" onclick="chiudiModalCompiti()" class="px-4 py-2 rounded-lg bg-gray-200 font-bold text-sm">Annulla</button>
-                <button type="button" onclick="salvaModalCompiti()" class="px-4 py-2 rounded-lg bg-blue-600 text-white font-bold text-sm">Salva</button>
-            </div>
+            <div id="modal-body"></div>
         </div>
     </div>
-
-    <!-- MODALE ATTIVAZIONE INVITO / IMPOSTA NUOVA PASSWORD DA LINK EMAIL -->
-    <div id="modal-imposta-password-token" class="hidden fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-        <div class="bg-white rounded-xl shadow-xl max-w-md w-full p-6 border-t-4 border-emerald-600">
-            <h3 id="titolo-modal-token" class="text-lg font-bold text-gray-900 mb-1">✅ Attiva Account e Imposta Password</h3>
-            <p class="text-sm text-gray-600 mb-4">Scegli la tua password personale (minimo 8 caratteri) per completare l'attivazione ed entrare subito.</p>
-            <form id="form-imposta-password-token" class="space-y-3">
-                <div>
-                    <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Nuova Password *</label>
-                    <input type="password" id="token-nuova-password" minlength="8" required placeholder="Almeno 8 caratteri" class="w-full border p-2.5 rounded-lg">
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Conferma Password *</label>
-                    <input type="password" id="token-conferma-password" minlength="8" required placeholder="Ripeti la password" class="w-full border p-2.5 rounded-lg">
-                </div>
-                <div class="flex justify-end gap-2 pt-2">
-                    <button type="button" onclick="chiudiModalToken()" class="px-4 py-2 rounded-lg bg-gray-200 font-bold text-sm">Annulla</button>
-                    <button type="submit" class="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm">Salva ed Entra</button>
-                </div>
-            </form>
-        </div>
-    </div>
-
-    <!-- FOOTER INFORMATIVO E PRIVACY -->
-    <footer class="mt-10 pt-4 border-t border-gray-300 text-center text-xs text-gray-500 space-y-1">
-        <div>
-            <strong>Gestionale Turni</strong> — Gestito da <strong>[NOME E COGNOME]</strong> — Contatto: <strong>[EMAIL DI CONTATTO]</strong>
-        </div>
-        <div class="flex justify-center gap-4">
-            <a href="/privacy.html" class="underline hover:text-gray-800">Informativa Privacy</a>
-            <a href="/cookie.html" class="underline hover:text-gray-800">Cookie &amp; Storage Policy</a>
-            <a href="/termini.html" class="underline hover:text-gray-800">Termini di Servizio &amp; DPA</a>
-        </div>
-    </footer>
 
     <script>
-        let utenteLoggato = null;
-        let listaAziendeSA = {};
-        let nomeAttivitaCorrente = 'Gestionale Turni';
-        let notificheAttivePerUtente = false;
-        let listaUtentiGlobal = [];
-        let listaVeicoliGlobal = [];
-        let listaRepartiGlobal = [];
-        let vistaAttuale = 'lista';
-        let utenteInModificaCompitiId = null;
-        let tokenEmailCorrente = null;
-
-        let ccnlAttivoInfo = { codice: 'fipe', nome: 'CCNL Pubblici Esercizi / Ristorazione (FIPE)', fasciaNotturna: '24:00 - 06:00', riposoMinimoOre: 11, santo_patrono: '' };
-        let ultimeStatisticheMensili = { mese: '', ccnl_info: ccnlAttivoInfo, riepilogo: [], dettaglio_turni: [] };
-
-        const CCNL_DESCRIZIONI = {
-            fipe: { nome: 'CCNL Pubblici Esercizi / Ristorazione (FIPE)', fascia: '24:00 - 06:00', riposo: 11 },
-            commercio: { nome: 'CCNL Terziario / Commercio (Confcommercio)', fascia: '22:00 - 06:00', riposo: 11 },
-            logistica: { nome: 'CCNL Logistica / Trasporti / Rider', fascia: '22:00 - 06:00', riposo: 11 },
-            custom_24: { nome: 'Personalizzato (Notturno 24:00 - 06:00)', fascia: '24:00 - 06:00', riposo: 11 },
-            custom_22: { nome: 'Personalizzato (Notturno 22:00 - 06:00)', fascia: '22:00 - 06:00', riposo: 11 }
-        };
-
-        const oggi = new Date();
-        const meseCorrenteStr = `${oggi.getFullYear()}-${String(oggi.getMonth() + 1).padStart(2, '0')}`;
-        document.getElementById('selettore-mese-stats').value = meseCorrenteStr;
-        document.getElementById('mese-calendario').value = meseCorrenteStr;
-
-        if ('serviceWorker' in navigator) {
-            window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
-        }
-
-        function apiFetch(url, options = {}) {
-            return fetch(url, { credentials: 'same-origin', ...options });
-        }
-
-        // Controllo link invito/reset nell'URL + ripristino sessione da cookie HttpOnly
-        window.addEventListener('DOMContentLoaded', async () => {
-            const params = new URLSearchParams(window.location.search);
-            const inviteTok = params.get('invite_token');
-            const resetTok = params.get('reset_token');
-
-            if (inviteTok || resetTok) {
-                tokenEmailCorrente = inviteTok || resetTok;
-                document.getElementById('titolo-modal-token').textContent = inviteTok
-                    ? '✅ Attiva Account e Imposta Password'
-                    : '🔑 Reimposta Nuova Password';
-                document.getElementById('modal-imposta-password-token').classList.remove('hidden');
-                return;
-            }
-
-            try {
-                const res = await apiFetch('/api/me');
-                if (res.ok) {
-                    const data = await res.json();
-                    if (data.authenticated && data.utente) {
-                        inizializzaSessioneUI(data.utente);
-                    }
-                }
-            } catch {}
-        });
-
-        window.chiudiModalToken = function() {
-            tokenEmailCorrente = null;
-            document.getElementById('modal-imposta-password-token').classList.add('hidden');
-            window.history.replaceState({}, document.title, '/');
-        };
-
-        document.getElementById('form-imposta-password-token').addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const p1 = document.getElementById('token-nuova-password').value;
-            const p2 = document.getElementById('token-conferma-password').value;
-            if (p1.length < 8) return alert("La password deve avere almeno 8 caratteri.");
-            if (p1 !== p2) return alert("Le due password non coincidono.");
-
-            const res = await apiFetch('/api/reimposta-password', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ token: tokenEmailCorrente, nuova_password: p1 })
-            });
-            const data = await res.json();
-            if (data.success && data.utente) {
-                e.target.reset();
-                chiudiModalToken();
-                alert("✅ Password salvata con successo! Benvenuto.");
-                inizializzaSessioneUI(data.utente);
-            } else {
-                alert(data.message || "Il link è scaduto o non valido. Chiedi un nuovo invito.");
-            }
-        });
-
-        window.richiediResetPassword = async function() {
-            const email = prompt("Inserisci l'indirizzo email del tuo account per ricevere il link di reset password:", document.getElementById('login-email').value || '');
-            if (!email || !email.trim()) return;
-            const res = await apiFetch('/api/password-dimenticata', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email: email.trim() })
-            });
-            const data = await res.json();
-            alert(data.message || "Controlla la tua casella email (anche nella cartella Spam).");
-        };
-
-        function inizializzaSessioneUI(utente) {
-            utenteLoggato = utente;
-            document.getElementById('box-login').classList.add('hidden');
-            document.getElementById('user-info').classList.remove('hidden');
-            document.getElementById('user-info').classList.add('flex');
-            document.getElementById('nome-loggato').innerHTML = `Ciao, <strong>${utenteLoggato.nome}</strong>`;
-            document.getElementById('contenuto-app').classList.remove('hidden');
-            document.getElementById('btn-cambia-password').classList.toggle('hidden', Boolean(utenteLoggato.isSuperAdmin));
-
-            if (utenteLoggato.ruolo === 'superadmin') {
-                mostraPannelloSuperAdmin();
-            } else {
-                caricaImpostazioni();
-                attivaVistaAzienda(utenteLoggato.ruolo);
-            }
-        }
-
-        document.getElementById('form-login').addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const res = await apiFetch('/api/login', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    email: document.getElementById('login-email').value,
-                    password: document.getElementById('login-password').value
-                })
-            });
-            const data = await res.json();
-            if (data.success) {
-                e.target.reset();
-                inizializzaSessioneUI(data.utente);
-            } else {
-                alert(data.message || "Credenziali non valide.");
-            }
-        });
-
-        window.eseguiLogout = async function() {
-            chiudiChatSSE();
-            await apiFetch('/api/logout', { method: 'POST' });
-            utenteLoggato = null;
-            document.getElementById('contenuto-app').classList.add('hidden');
-            document.getElementById('user-info').classList.add('hidden');
-            document.getElementById('user-info').classList.remove('flex');
-            document.getElementById('box-login').classList.remove('hidden');
-            document.getElementById('header-business').textContent = 'Gestionale Turni 🍔🛵';
-            document.getElementById('page-title').textContent = 'Gestionale Turni';
-        };
-
-        window.apriCambioPassword = async function() {
-            const password_attuale = prompt("Inserisci la tua password attuale:");
-            if (!password_attuale) return;
-            const nuova_password = prompt("Inserisci la nuova password (minimo 8 caratteri):");
-            if (!nuova_password || nuova_password.length < 8) return alert("La nuova password deve avere almeno 8 caratteri.");
-
-            const res = await apiFetch('/api/me/password', {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ password_attuale, nuova_password })
-            });
-            const data = await res.json();
-            alert(data.success ? "✅ Password aggiornata! Le altre sessioni sono state disconnesse." : (data.message || "Errore."));
-        };
-
-        // --- GDPR SELF-SERVICE ---
-        window.esportaArchivioGDPR = function() {
-            window.location.href = '/api/azienda/export-gdpr';
-        };
-
-        window.eliminaAziendaGDPR = async function() {
-            if (!confirm("ATTENZIONE: questa azione elimina DEFINITIVAMENTE l'attività, tutti i dipendenti, i turni e i dati salvati. Vuoi continuare?")) return;
-            const password = prompt("Per confermare, inserisci la tua password di Titolare:");
-            if (!password) return;
-
-            const res = await apiFetch('/api/azienda/elimina-gdpr', {
-                method: 'DELETE',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ password })
-            });
-            const data = await res.json();
-            if (data.success) {
-                alert("Attività e tutti i dati eliminati definitivamente.");
-                window.location.reload();
-            } else {
-                alert(data.message || "Errore durante la cancellazione.");
-            }
-        };
-
-        // --- SUPER ADMIN ---
-        function mostraPannelloSuperAdmin() {
-            document.getElementById('header-business').textContent = 'Console Super Admin 👑';
-            document.getElementById('btn-torna-superadmin').classList.add('hidden');
-            document.getElementById('btn-attiva-notifiche').classList.add('hidden');
-            document.getElementById('sezione-superadmin').classList.remove('hidden');
-            document.getElementById('sezione-manager').classList.add('hidden');
-            document.getElementById('sezione-staff').classList.add('hidden');
-            document.getElementById('bacheca-turni').classList.add('hidden');
-            caricaAziendeSuperAdmin();
-        }
-
-        function attivaVistaAzienda(ruolo) {
-            document.getElementById('sezione-superadmin').classList.add('hidden');
-            document.getElementById('bacheca-turni').classList.remove('hidden');
-            document.getElementById('btn-torna-superadmin').classList.toggle('hidden', !utenteLoggato.isSuperAdmin);
-            aggiornaStatoBottoneNotifiche();
-
-            if (ruolo === 'manager') {
-                document.getElementById('sezione-manager').classList.remove('hidden');
-                document.getElementById('sezione-staff').classList.add('hidden');
-                caricaStatisticheMensili();
-            } else {
-                document.getElementById('sezione-manager').classList.add('hidden');
-                document.getElementById('sezione-staff').classList.remove('hidden');
-                aggiornaCompitiPropostaStaff();
-            }
-            Promise.all([caricaReparti(), caricaVeicoli()]).then(() => caricaUtenti()).then(() => { caricaTurni(); inizializzaChatReparti(); });
-        }
-
-        window.tornaSuperAdmin = async function() {
-            await apiFetch('/api/superadmin/torna', { method: 'POST' });
-            utenteLoggato = { id: 0, nome: 'Super Admin', ruolo: 'superadmin', isSuperAdmin: true, azienda_id: 0 };
-            mostraPannelloSuperAdmin();
-        };
-
-        function caricaAziendeSuperAdmin() {
-            return apiFetch('/api/superadmin/aziende').then(r => r.json()).then(aziende => {
-                const tbody = document.getElementById('tabella-aziende-sa');
-                tbody.innerHTML = '';
-                listaAziendeSA = {};
-                if (!aziende.length) {
-                    tbody.innerHTML = `<tr><td colspan="6" class="p-4 text-center text-gray-500">Nessuna attività presente.</td></tr>`;
-                    return;
-                }
-                aziende.forEach(az => {
-                    listaAziendeSA[az.id] = az;
-                    tbody.innerHTML += `
-                        <tr class="border-b hover:bg-gray-50">
-                            <td class="p-3"><span class="bg-yellow-400 text-gray-900 font-bold px-2.5 py-1 rounded-md">#${az.id}</span></td>
-                            <td class="p-3 font-bold">${az.emoji_business || '🏢'} ${az.nome_locale}</td>
-                            <td class="p-3 text-xs font-mono text-gray-600">${az.email_titolare || '-'}</td>
-                            <td class="p-3 text-center">${az.totale_utenti}</td>
-                            <td class="p-3 text-center">${az.totale_turni}</td>
-                            <td class="p-3 text-right flex flex-wrap justify-end gap-1.5">
-                                <button type="button" onclick="entraInAziendaSuperAdmin(${az.id})" class="bg-blue-600 text-white px-2.5 py-1 rounded font-bold text-xs">🔑 Gestisci</button>
-                                <button type="button" onclick="cambiaCodiceAziendaSuperAdmin(${az.id})" class="bg-amber-500 text-white px-2.5 py-1 rounded font-bold text-xs">✏️ Codice</button>
-                                <button type="button" onclick="eliminaAziendaSuperAdmin(${az.id})" class="bg-red-500 text-white px-2.5 py-1 rounded font-bold text-xs">🗑️</button>
-                            </td>
-                        </tr>`;
-                });
-            });
-        }
-
-        document.getElementById('form-nuova-azienda').addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const res = await apiFetch('/api/superadmin/aziende', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    codice: document.getElementById('sa-codice').value,
-                    nome_locale: document.getElementById('sa-nome').value,
-                    emoji_business: document.getElementById('sa-emoji').value,
-                    email_titolare: document.getElementById('sa-email').value,
-                    password_titolare: document.getElementById('sa-password').value
-                })
-            });
-            const data = await res.json();
-            if (data.success) {
-                e.target.reset();
-                caricaAziendeSuperAdmin();
-                if (data.emailSent) alert("✅ Attività creata ed email di attivazione inviata al Titolare!");
-                else if (data.emailError) alert(`⚠️ Attività creata, ma l'email non è partita:\n${data.emailError}`);
-            }
-            else alert(data.message || "Errore.");
-        });
-
-        window.cambiaCodiceAziendaSuperAdmin = async function(vecchioCodice) {
-            const input = prompt(`Nuovo codice numerico per attività #${vecchioCodice}:`, vecchioCodice);
-            if (!input) return;
-            const res = await apiFetch(`/api/superadmin/aziende/${vecchioCodice}/codice`, {
-                method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nuovo_codice: parseInt(input, 10) })
-            });
-            const data = await res.json();
-            if (data.success) caricaAziendeSuperAdmin(); else alert(data.message || "Errore.");
-        };
-
-        window.entraInAziendaSuperAdmin = async function(id) {
-            const res = await apiFetch(`/api/superadmin/accedi-azienda/${id}`, { method: 'POST' });
-            const data = await res.json();
-            if (data.success) {
-                utenteLoggato = data.utente;
-                nomeAttivitaCorrente = data.azienda.nome_locale;
-                caricaImpostazioni();
-                attivaVistaAzienda('manager');
-            }
-        };
-
-        window.eliminaAziendaSuperAdmin = async function(id) {
-            if (!confirm(`Eliminare definitivamente l'attività #${id} e tutti i suoi dati?`)) return;
-            await apiFetch(`/api/superadmin/aziende/${id}`, { method: 'DELETE' });
-            caricaAziendeSuperAdmin();
-        };
-
-        // --- UTILITY COMPITI, CCNL & REFRESH ---
-        function parseCompiti(str) { return str ? String(str).split(',').map(s => s.trim()).filter(Boolean) : []; }
-        function utenteHaReparto(u, rep) { return u && rep && parseCompiti(u.reparto).map(c => c.toLowerCase()).includes(String(rep).trim().toLowerCase()); }
-
-        window.aggiornaAnteprimaCcnlForm = function() {
-            const info = CCNL_DESCRIZIONI[document.getElementById('set-ccnl').value || 'fipe'] || CCNL_DESCRIZIONI.fipe;
-            document.getElementById('anteprima-regole-ccnl').textContent = `Notturno: ${info.fascia} • Domenicali separate da Festive • Riposo min: ${info.riposo}h`;
-        };
-
-        function aggiornaEtichetteCcnlUI(info) {
-            if (!info) return;
-            ccnlAttivoInfo = info;
-            const fascia = info.fasciaNotturna || info.fascia || '24:00 - 06:00';
-            const sp = info.santo_patrono ? ` • Santo Patrono: ${info.santo_patrono}` : '';
-            document.getElementById('sottotitolo-report-ccnl').innerHTML = `<strong>${info.nome}</strong> • Fascia notturna: <strong>${fascia}</strong>${sp}.`;
-            document.getElementById('th-ore-notturne').textContent = `Notturne (${fascia.replace(/\s+/g, '')})`;
-        }
-
-        window.aggiornaDatiDashboard = async function() {
-            if (!utenteLoggato) return;
-            if (utenteLoggato.ruolo === 'superadmin') return caricaAziendeSuperAdmin();
-            await caricaImpostazioni();
-            await Promise.all([caricaReparti(), caricaVeicoli()]);
-            await caricaUtenti();
-            await caricaTurni();
-            await aggiornaStatoBottoneNotifiche();
-        };
-
-        async function inviaRichiestaTurnoConControlli(url, method, payload, onSuccess) {
-            const res = await apiFetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-            const data = await res.json();
-            if (data.success) { if (onSuccess) onSuccess(data); return true; }
-            if (data.richiedeConfermaRiposo && Array.isArray(data.warnings)) {
-                if (confirm(`⚠️ AVVISO RIPOSO MINIMO CCNL (< 11 ORE):\n\n${data.warnings.join('\n')}\n\nProcedere comunque?`)) {
-                    return inviaRichiestaTurnoConControlli(url, method, { ...payload, forza_riposo: true }, onSuccess);
-                }
-                return false;
-            }
-            alert(data.message || "Operazione bloccata.");
-            return false;
-        }
-
-        // --- NOTIFICHE PUSH ---
-        function urlBase64ToUint8Array(base64String) {
-            const padding = '='.repeat((4 - base64String.length % 4) % 4);
-            const rawData = window.atob((base64String + padding).replace(/-/g, '+').replace(/_/g, '/'));
-            return Uint8Array.from([...rawData].map(c => c.charCodeAt(0)));
-        }
-
-        function impostaGraficaBottoneNotifiche(attive) {
-            notificheAttivePerUtente = Boolean(attive);
-            const btn = document.getElementById('btn-attiva-notifiche');
-            if (!utenteLoggato || utenteLoggato.isSuperAdmin) { btn.classList.add('hidden'); return; }
-            btn.classList.remove('hidden');
-            btn.textContent = notificheAttivePerUtente ? '🔔 Notifiche Attive • Disattiva' : '🔔 Attiva Notifiche';
-            btn.className = `${notificheAttivePerUtente ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-indigo-600 hover:bg-indigo-700'} transition text-white px-3 py-1.5 rounded-lg font-bold text-sm`;
-        }
-
-        async function aggiornaStatoBottoneNotifiche() {
-            impostaGraficaBottoneNotifiche(false);
-            if (!utenteLoggato || utenteLoggato.isSuperAdmin || !('Notification' in window) || Notification.permission !== 'granted' || !('serviceWorker' in navigator)) return;
-            try {
-                const reg = await navigator.serviceWorker.getRegistration();
-                const sub = reg && await reg.pushManager.getSubscription();
-                if (!sub) return;
-                const res = await apiFetch('/api/push/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint }) });
-                const data = await res.json();
-                if (data.active) impostaGraficaBottoneNotifiche(true);
-            } catch {}
-        }
-
-        window.gestisciNotifichePush = async function() {
-            if (notificheAttivePerUtente) {
-                if (!confirm("Disattivare le notifiche su questo dispositivo?")) return;
-                const reg = await navigator.serviceWorker.getRegistration();
-                const sub = reg && await reg.pushManager.getSubscription();
-                await apiFetch('/api/push/unsubscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: sub ? sub.endpoint : null }) });
-                impostaGraficaBottoneNotifiche(false);
-            } else {
-                const perm = await Notification.requestPermission();
-                if (perm !== 'granted') return alert("Permesso notifiche non concesso.");
-                const reg = await navigator.serviceWorker.register('/sw.js');
-                await navigator.serviceWorker.ready;
-                const keyData = await (await apiFetch('/api/push/vapid-public-key')).json();
-                if (!keyData.publicKey) return alert("Chiavi VAPID non configurate.");
-                const subscription = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(keyData.publicKey) });
-                await apiFetch('/api/push/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subscription }) });
-                impostaGraficaBottoneNotifiche(true);
-            }
-        };
-
-        // --- CARICAMENTO DATI AZIENDA ---
-        function caricaImpostazioni() {
-            return apiFetch('/api/impostazioni').then(r => r.json()).then(data => {
-                nomeAttivitaCorrente = data.nome_business || 'Gestionale Turni';
-                const titolo = `${nomeAttivitaCorrente} ${data.emoji_business || ''}`;
-                document.getElementById('header-business').textContent = titolo;
-                document.getElementById('page-title').textContent = titolo;
-                document.getElementById('set-nome-business').value = data.nome_business || '';
-                document.getElementById('set-emoji-business').value = data.emoji_business || '';
-                document.getElementById('set-ccnl').value = data.ccnl || 'fipe';
-                document.getElementById('set-santo-patrono').value = data.santo_patrono || '';
-                aggiornaAnteprimaCcnlForm();
-                aggiornaEtichetteCcnlUI({ ...(data.ccnl_info || CCNL_DESCRIZIONI[data.ccnl] || CCNL_DESCRIZIONI.fipe), santo_patrono: data.santo_patrono || '' });
-            });
-        }
-
-        function caricaReparti() {
-            return apiFetch('/api/reparti').then(r => r.json()).then(reparti => {
-                listaRepartiGlobal = reparti;
-                const cbBox = document.getElementById('nuovo-reparto-checkboxes');
-                const filtro = document.getElementById('filtro-reparto');
-                const tab = document.getElementById('tabella-reparti');
-                cbBox.innerHTML = reparti.length ? '' : '<span class="text-xs text-gray-400">Crea prima un reparto.</span>';
-                filtro.innerHTML = '<option value="Tutti">🔍 Tutti i Reparti</option>';
-                tab.innerHTML = '';
-                reparti.forEach(r => {
-                    const usaMezzo = Boolean(r.richiede_veicolo);
-                    cbBox.innerHTML += `<label class="inline-flex items-center gap-1 bg-white border px-2 py-1 rounded text-xs font-semibold"><input type="checkbox" name="nuovo-reparto-item" value="${r.nome}"> ${r.nome}${usaMezzo ? ' 🚗' : ''}</label>`;
-                    filtro.innerHTML += `<option value="${r.nome}">Reparto: ${r.nome}</option>`;
-                    tab.innerHTML += `<tr class="border-b"><td class="p-2 font-medium">${r.nome}</td><td class="p-2 text-center"><button type="button" onclick="toggleMezzoReparto(${r.id}, ${!usaMezzo})" class="text-xs font-bold px-2 py-1 rounded-full ${usaMezzo ? 'bg-yellow-100 text-yellow-800' : 'bg-gray-100 text-gray-500'}">${usaMezzo ? '🚗 SÌ' : 'NO'}</button></td><td class="p-2 text-right"><button type="button" onclick="eliminaReparto(${r.id})" class="text-red-500">🗑️</button></td></tr>`;
-                });
-            });
-        }
-
-        window.toggleMezzoReparto = (id, stato) => apiFetch(`/api/reparti/${id}/veicolo`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ richiede_veicolo: stato }) }).then(caricaReparti).then(controllaReparto);
-
-        function caricaUtenti() {
-            return apiFetch('/api/utenti').then(r => r.json()).then(utenti => {
-                listaUtentiGlobal = utenti;
-                const selDip = document.getElementById('selettore-dipendente');
-                const tab = document.getElementById('tabella-utenti');
-                selDip.innerHTML = '<option value="">-- Scegli dipendente --</option>';
-                tab.innerHTML = '';
-                utenti.forEach(u => {
-                    const compiti = parseCompiti(u.reparto);
-                    const isLocal = u.email && u.email.endsWith('.local');
-                    const statoBadge = isLocal
-                        ? `<span class="text-[10px] bg-gray-200 text-gray-700 px-1.5 py-0.5 rounded font-bold">Vecchio account</span>`
-                        : (u.email_verificata === false
-                            ? `<span class="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-bold">⏳ Da attivare</span>`
-                            : `<span class="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-bold">✅ Attivo</span>`);
-
-                    if (u.ruolo !== 'manager') selDip.innerHTML += `<option value="${u.id}" data-reparto="${u.reparto || ''}">${u.nome} (${compiti.join(', ') || '-'})</option>`;
-                    tab.innerHTML += `
-                        <tr class="border-b">
-                            <td class="p-2">
-                                <div class="font-semibold flex items-center gap-1.5 flex-wrap">${u.nome} <span class="text-xs text-gray-500">(${u.ruolo})</span> ${u.email ? statoBadge : ''}</div>
-                                ${u.email ? `<div class="text-[11px] font-mono text-gray-500">${u.email}</div>` : ''}
-                            </td>
-                            <td class="p-2 text-right whitespace-nowrap">
-                                ${u.email && !isLocal ? `<button type="button" onclick="reinviaInvitoUtente(${u.id})" class="bg-emerald-100 hover:bg-emerald-200 text-emerald-900 text-xs font-bold px-2 py-1 rounded mr-1">📧 Invita</button>` : ''}
-                                <button type="button" onclick="apriModalCompiti(${u.id})" class="bg-blue-100 hover:bg-blue-200 text-blue-800 text-xs font-bold px-2 py-1 rounded mr-1">✏️ Modifica</button>
-                                ${u.id !== utenteLoggato?.id ? `<button type="button" onclick="eliminaUtente(${u.id})" class="text-red-500">🗑️</button>` : ''}
-                            </td>
-                        </tr>`;
-                });
-                if (utenteLoggato?.ruolo === 'manager') caricaStatisticheMensili();
-            });
-        }
-
-        window.reinviaInvitoUtente = async function(utenteId) {
-            const u = listaUtentiGlobal.find(x => x.id === utenteId);
-            if (!u) return;
-            const res = await apiFetch(`/api/utenti/${utenteId}/reinvia-invito`, { method: 'POST' });
-            const data = await res.json();
-            if (data.success && data.sent) {
-                alert(`✅ Email di attivazione inviata a ${u.email}! (Chiedi di controllare anche nello Spam).`);
-            } else {
-                alert(`❌ Invio non riuscito per ${u.email}:\n${data.error || data.message || 'Errore sconosciuto'}`);
-            }
-        };
-
-        window.apriModalCompiti = function(utenteId) {
-            const u = listaUtentiGlobal.find(x => x.id === utenteId);
-            if (!u) return;
-            utenteInModificaCompitiId = utenteId;
-            document.getElementById('modal-compiti-nome').textContent = `Profilo di ${u.nome}`;
-            document.getElementById('modal-compiti-email').value = u.email || '';
-            const attuali = parseCompiti(u.reparto).map(c => c.toLowerCase());
-            const box = document.getElementById('modal-compiti-lista');
-            box.innerHTML = listaRepartiGlobal.map(r => `<label class="inline-flex items-center gap-1.5 bg-gray-50 border px-2.5 py-1.5 rounded text-sm"><input type="checkbox" name="modal-compito-item" value="${r.nome}" ${attuali.includes(r.nome.toLowerCase()) ? 'checked' : ''}> ${r.nome}</label>`).join('');
-            document.getElementById('modal-compiti').classList.remove('hidden');
-        };
-
-        window.chiudiModalCompiti = () => { utenteInModificaCompitiId = null; document.getElementById('modal-compiti').classList.add('hidden'); };
-
-        window.salvaModalCompiti = async function() {
-            const reparti = Array.from(document.querySelectorAll('input[name="modal-compito-item"]:checked')).map(c => c.value);
-            const email = document.getElementById('modal-compiti-email').value;
-            const res = await apiFetch(`/api/utenti/${utenteInModificaCompitiId}/reparti`, {
-                method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reparti, email })
-            });
-            const data = await res.json();
-            if (data.success) {
-                chiudiModalCompiti();
-                caricaUtenti();
-                if (data.emailAttempted) {
-                    if (data.emailSent) {
-                        alert(`✅ Modifiche salvate ed email di attivazione inviata a ${email}!`);
-                    } else {
-                        alert(`⚠️ Modifiche salvate, ma l'invio email è fallito:\n${data.emailError || 'Controlla le variabili email su Render.'}`);
-                    }
-                }
-            } else {
-                alert(data.message || "Errore.");
-            }
-        };
-
-        function caricaVeicoli() {
-            return apiFetch('/api/veicoli').then(r => r.json()).then(veicoli => {
-                listaVeicoliGlobal = veicoli;
-                const sel = document.getElementById('selettore-veicolo');
-                const tab = document.getElementById('tabella-veicoli');
-                sel.innerHTML = '<option value="">-- Nessun Mezzo --</option>';
-                tab.innerHTML = '';
-                veicoli.forEach(v => {
-                    sel.innerHTML += `<option value="${v.id}">🚗 ${v.nome}</option>`;
-                    tab.innerHTML += `<tr class="border-b"><td class="p-2">${v.nome}</td><td class="p-2 text-right"><button type="button" onclick="eliminaVeicolo(${v.id})" class="text-red-500">🗑️</button></td></tr>`;
-                });
-            });
-        }
-
-        function caricaStatisticheMensili() {
-            const mese = document.getElementById('selettore-mese-stats').value;
-            if (!mese) return;
-            return apiFetch(`/api/statistiche/mensili?mese=${mese}`).then(r => r.json()).then(data => {
-                if (data.ccnl_info) aggiornaEtichetteCcnlUI(data.ccnl_info);
-                const stats = data.riepilogo || [];
-                ultimeStatisticheMensili = { mese, ccnl_info: data.ccnl_info || ccnlAttivoInfo, riepilogo: stats, dettaglio_turni: data.dettaglio_turni || [] };
-                const tbody = document.getElementById('tabella-statistiche');
-                tbody.innerHTML = stats.length ? stats.map(s => `
-                    <tr class="border-b hover:bg-gray-50">
-                        <td class="p-3 font-bold">${s.nome}</td>
-                        <td class="p-3 text-xs text-gray-600">${s.reparto || '-'}</td>
-                        <td class="p-3 text-center"><b>${s.totale_turni}</b></td>
-                        <td class="p-3 text-right">${Number(s.ore_ordinarie).toFixed(2)} h</td>
-                        <td class="p-3 text-right text-indigo-700 font-semibold">${Number(s.ore_notturne).toFixed(2)} h</td>
-                        <td class="p-3 text-right text-sky-700 font-semibold">${Number(s.ore_domenicali).toFixed(2)} h</td>
-                        <td class="p-3 text-right text-amber-700 font-semibold">${Number(s.ore_festive).toFixed(2)} h</td>
-                        <td class="p-3 text-right text-purple-700 font-semibold">${Number(s.ore_notturne_festive).toFixed(2)} h</td>
-                        <td class="p-3 text-right font-extrabold">${Number(s.totale_ore).toFixed(2)} h</td>
-                    </tr>`).join('') : `<tr><td colspan="9" class="p-4 text-center text-gray-500">Nessun dato per il mese selezionato.</td></tr>`;
-            });
-        }
-
-        // --- EXPORT EXCEL & PDF ---
-        window.esportaStatisticheExcel = function() {
-            if (!window.XLSX) return alert("Libreria Excel non caricata in /vendor/xlsx.full.min.js.");
-            const stats = ultimeStatisticheMensili.riepilogo || [];
-            if (!stats.length) return alert("Nessun dato da esportare.");
-            const wb = XLSX.utils.book_new();
-            const righe = [['Dipendente', 'Compiti', 'Turni', 'Ordinarie', 'Notturne', 'Domenicali', 'Festive', 'Nott. Festive', 'Totale Ore']];
-            stats.forEach(s => righe.push([s.nome, s.reparto || '-', s.totale_turni, s.ore_ordinarie, s.ore_notturne, s.ore_domenicali, s.ore_festive, s.ore_notturne_festive, s.totale_ore]));
-            XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(righe), 'Riepilogo');
-            const dett = [['Data', 'Dipendente', 'Reparto', 'Orario', 'Mezzo', 'Ordinarie', 'Notturne', 'Domenicali', 'Festive', 'Nott. Festive', 'Totale']];
-            (ultimeStatisticheMensili.dettaglio_turni || []).forEach(d => dett.push([d.giorno, d.dipendente, d.reparto, d.orario, d.mezzo, d.ore_ordinarie, d.ore_notturne, d.ore_domenicali, d.ore_festive, d.ore_notturne_festive, d.totale_ore]));
-            XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(dett), 'Dettaglio');
-            XLSX.writeFile(wb, `Report_Ore_${ultimeStatisticheMensili.mese}.xlsx`);
-        };
-
-        window.esportaStatistichePDF = function() {
-            if (!window.jspdf?.jsPDF) return alert("Libreria PDF non caricata in /vendor/.");
-            const stats = ultimeStatisticheMensili.riepilogo || [];
-            if (!stats.length) return alert("Nessun dato da esportare.");
-            const { jsPDF } = window.jspdf;
-            const doc = new jsPDF({ orientation: 'landscape' });
-            doc.setFontSize(14);
-            doc.text(`${nomeAttivitaCorrente} — Prospetto Mensile (${ultimeStatisticheMensili.mese})`, 14, 15);
-            doc.autoTable({
-                startY: 22,
-                head: [['Dipendente', 'Compiti', 'Turni', 'Ordinarie', 'Notturne', 'Domenicali', 'Festive', 'Nott. Fest.', 'Totale']],
-                body: stats.map(s => [s.nome, s.reparto || '-', s.totale_turni, `${s.ore_ordinarie} h`, `${s.ore_notturne} h`, `${s.ore_domenicali} h`, `${s.ore_festive} h`, `${s.ore_notturne_festive} h`, `${s.totale_ore} h`])
-            });
-            doc.save(`Report_Ore_${ultimeStatisticheMensili.mese}.pdf`);
-        };
-
-        // --- FORM HANDLERS ---
-        document.getElementById('form-impostazioni').addEventListener('submit', e => {
-            e.preventDefault();
-            apiFetch('/api/impostazioni', {
-                method: 'PUT', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ nome_business: document.getElementById('set-nome-business').value, emoji_business: document.getElementById('set-emoji-business').value, ccnl: document.getElementById('set-ccnl').value, santo_patrono: document.getElementById('set-santo-patrono').value })
-            }).then(caricaImpostazioni).then(caricaStatisticheMensili);
-        });
-
-        document.getElementById('form-nuovo-reparto').addEventListener('submit', e => {
-            e.preventDefault();
-            apiFetch('/api/reparti', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nome: document.getElementById('nuovo-reparto-nome').value, richiede_veicolo: document.getElementById('nuovo-reparto-veicolo').checked }) })
-                .then(() => { caricaReparti().then(() => { caricaUtenti(); inizializzaChatReparti(); }); e.target.reset(); });
-        });
-
-        document.getElementById('form-nuovo-utente').addEventListener('submit', async e => {
-            e.preventDefault();
-            const ruolo = document.getElementById('nuovo-ruolo').value;
-            const emailVal = document.getElementById('nuova-email').value;
-            const reparti = Array.from(document.querySelectorAll('input[name="nuovo-reparto-item"]:checked')).map(c => c.value);
-            if (ruolo !== 'manager' && !reparti.length) return alert("Seleziona almeno un compito.");
-            const res = await apiFetch('/api/utenti', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ nome: document.getElementById('nuovo-nome').value, email: emailVal, ruolo, reparti: ruolo === 'manager' ? ['Tutti'] : reparti, password: document.getElementById('nuova-password').value })
-            });
-            const data = await res.json();
-            if (data.success) {
-                caricaUtenti();
-                e.target.reset();
-                if (data.emailSent) alert(`✅ Dipendente creato ed email di attivazione inviata a ${emailVal}!`);
-                else if (data.emailError) alert(`⚠️ Dipendente creato, ma l'invio email è fallito:\n${data.emailError}`);
-            } else {
-                alert(data.message || "Errore.");
-            }
-        });
-
-        document.getElementById('form-nuovo-veicolo').addEventListener('submit', e => {
-            e.preventDefault();
-            apiFetch('/api/veicoli', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nome: document.getElementById('nuovo-veicolo-nome').value, tipo: document.getElementById('nuovo-veicolo-tipo').value }) })
-                .then(() => { caricaVeicoli(); e.target.reset(); });
-        });
-
-        window.aggiornaCompitiTurno = () => {
-            const s = document.getElementById('selettore-dipendente');
-            const selCompito = document.getElementById('selettore-compito-turno');
-            if (s.selectedIndex > 0) {
-                const compiti = parseCompiti(s.options[s.selectedIndex].dataset.reparto);
-                selCompito.innerHTML = compiti.map(c => `<option value="${c}">Compito: ${c}</option>`).join('');
-                selCompito.classList.toggle('hidden', compiti.length <= 1);
-            } else { selCompito.classList.add('hidden'); }
-            controllaReparto();
-        };
-
-        window.controllaReparto = () => {
-            const s = document.getElementById('selettore-dipendente');
-            const v = document.getElementById('selettore-veicolo');
-            if (s.selectedIndex <= 0) { v.classList.add('hidden'); return; }
-            const compito = document.getElementById('selettore-compito-turno').value || parseCompiti(s.options[s.selectedIndex].dataset.reparto)[0] || '';
-            const rInfo = listaRepartiGlobal.find(r => r.nome.toLowerCase() === compito.toLowerCase());
-            const richiede = Boolean(rInfo?.richiede_veicolo);
-            v.classList.toggle('hidden', !richiede);
-            if (!richiede) v.value = '';
-        };
-
-        function aggiornaCompitiPropostaStaff() {
-            const sel = document.getElementById('compito-proposta');
-            const compiti = parseCompiti(utenteLoggato?.reparto);
-            sel.innerHTML = compiti.map(c => `<option value="${c}">${c}</option>`).join('');
-            sel.classList.toggle('hidden', compiti.length <= 1);
-        }
-
-        document.getElementById('form-turno').addEventListener('submit', e => {
-            e.preventDefault();
-            const s = document.getElementById('selettore-dipendente');
-            const compito = document.getElementById('selettore-compito-turno').value || parseCompiti(s.options[s.selectedIndex]?.dataset.reparto)[0] || '';
-            inviaRichiestaTurnoConControlli('/api/turni', 'POST', {
-                giorno: document.getElementById('giorno').value, orario: document.getElementById('orario').value,
-                utente_id: s.value, reparto: compito, veicolo_id: document.getElementById('selettore-veicolo').value,
-                ricorrenza: document.getElementById('settimane-ricorrenza').value, stato: 'confermato'
-            }, () => { caricaTurni(); e.target.reset(); aggiornaCompitiTurno(); });
-        });
-
-        document.getElementById('form-proponi-turno').addEventListener('submit', e => {
-            e.preventDefault();
-            const compito = document.getElementById('compito-proposta').value || parseCompiti(utenteLoggato.reparto)[0] || '';
-            inviaRichiestaTurnoConControlli('/api/turni', 'POST', {
-                giorno: document.getElementById('giorno-proposta').value, orario: document.getElementById('orario-proposta').value,
-                utente_id: utenteLoggato.id, reparto: compito, ricorrenza: document.getElementById('settimane-ricorrenza-proposta').value, stato: 'proposta'
-            }, () => { caricaTurni(); alert("Proposta inviata!"); e.target.reset(); });
-        });
-
-        document.getElementById('form-indisponibilita').addEventListener('submit', e => {
-            e.preventDefault();
-            apiFetch('/api/turni', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ giorno: document.getElementById('giorno-assenza').value, orario: document.getElementById('motivo-assenza').value, utente_id: utenteLoggato.id, stato: 'indisponibile' }) })
-                .then(() => { caricaTurni(); alert("Assenza registrata!"); e.target.reset(); });
-        });
-
-        window.eliminaReparto = id => confirm("Eliminare?") && apiFetch(`/api/reparti/${id}`, { method: 'DELETE' }).then(() => caricaReparti().then(() => { caricaUtenti(); inizializzaChatReparti(); }));
-        window.eliminaUtente = id => confirm("Eliminare?") && apiFetch(`/api/utenti/${id}`, { method: 'DELETE' }).then(caricaUtenti);
-        window.eliminaVeicolo = id => confirm("Eliminare?") && apiFetch(`/api/veicoli/${id}`, { method: 'DELETE' }).then(() => { caricaVeicoli(); caricaTurni(); });
-
-        // --- BACHECA TURNI & RICHIESTE IN ATTESA ---
-        window.cambiaVista = function(vista) {
-            vistaAttuale = vista;
-            document.getElementById('lista-turni').classList.toggle('hidden', vista !== 'lista');
-            document.getElementById('calendario-turni').classList.toggle('hidden', vista === 'lista');
-            caricaTurni();
-        };
-
-        function renderRichiesteAttesaManager(turni) {
-            const box = document.getElementById('box-richieste-attesa');
-            const badge = document.getElementById('badge-conteggio-richieste');
-            const lista = document.getElementById('lista-richieste-attesa');
-            if (!box || !badge || !lista) return;
-
-            const pendenti = (turni || [])
-                .filter(t => t.stato === 'proposta' || t.stato === 'scambio_proposto')
-                .sort((a, b) => String(a.giorno || '').localeCompare(String(b.giorno || '')) || String(a.orario || '').localeCompare(String(b.orario || '')));
-
-            badge.textContent = pendenti.length;
-            if (pendenti.length > 0) {
-                badge.className = 'bg-amber-500 text-white text-xs font-extrabold px-2.5 py-1 rounded-full';
-                box.classList.add('bg-amber-50/30');
-            } else {
-                badge.className = 'bg-gray-200 text-gray-700 text-xs font-extrabold px-2.5 py-1 rounded-full';
-                box.classList.remove('bg-amber-50/30');
-                lista.innerHTML = `<div class="text-sm text-gray-500 bg-gray-50 border border-dashed rounded-lg p-3 text-center">Nessuna richiesta in attesa di approvazione.</div>`;
-                return;
-            }
-
-            lista.innerHTML = pendenti.map(t => {
-                const isScambio = t.stato === 'scambio_proposto';
-                const tipoBadge = isScambio
-                    ? `<span class="bg-purple-100 text-purple-800 text-[11px] font-bold px-2 py-0.5 rounded uppercase">🔄 Scambio Turno</span>`
-                    : `<span class="bg-amber-100 text-amber-900 text-[11px] font-bold px-2 py-0.5 rounded uppercase">✋ Disponibilità Proposta</span>`;
-                const dettagliUtente = isScambio
-                    ? `👤 <strong>${t.nome_proprietario || '-'}</strong> ➔ <strong>${t.nome_sostituto || '-'}</strong>`
-                    : `👤 <strong>${t.nome_proprietario || '-'}</strong>`;
-                const azioni = isScambio
-                    ? `<button type="button" onclick="approvaScambio(${t.id})" class="bg-green-600 hover:bg-green-700 transition text-white px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold shadow-sm">✅ Accetta</button>
-                       <button type="button" onclick="rifiutaScambio(${t.id})" class="bg-red-500 hover:bg-red-600 transition text-white px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold shadow-sm">❌ Rifiuta</button>`
-                    : `<button type="button" onclick="confermaTurno(${t.id})" class="bg-green-600 hover:bg-green-700 transition text-white px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold shadow-sm">✅ Accetta</button>
-                       <button type="button" onclick="rifiutaProposta(${t.id})" class="bg-red-500 hover:bg-red-600 transition text-white px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold shadow-sm">❌ Rifiuta</button>`;
-
-                return `<div class="p-3.5 rounded-lg border border-amber-200 border-l-4 ${isScambio ? 'border-l-purple-600 bg-purple-50/40' : 'border-l-amber-500 bg-amber-50/60'} flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-                    <div>
-                        <div class="flex flex-wrap items-center gap-2 mb-1">
-                            ${tipoBadge}
-                            <span class="font-bold text-gray-900 text-sm">${t.giorno} • ${t.orario}</span>
-                        </div>
-                        <div class="text-sm text-gray-700">${dettagliUtente} • Reparto: <strong>${t.reparto || '-'}</strong>${t.nome_veicolo ? ` • 🚗 ${t.nome_veicolo}` : ''}</div>
-                    </div>
-                    <div class="flex flex-wrap gap-2 w-full sm:w-auto justify-end">${azioni}</div>
-                </div>`;
-            }).join('');
-        }
-
-        function caricaTurni() {
-            if (!utenteLoggato || utenteLoggato.ruolo === 'superadmin') return Promise.resolve();
-            return apiFetch('/api/turni').then(r => r.json()).then(turni => {
-                if (utenteLoggato.ruolo === 'manager') {
-                    renderRichiesteAttesaManager(turni);
-                }
-                const rep = document.getElementById('filtro-reparto').value;
-                const miei = document.getElementById('filtro-miei').checked;
-                const filtrati = turni.filter(t => (rep === 'Tutti' || t.reparto === rep) && (!miei || t.utente_id === utenteLoggato.id || t.sostituto_id === utenteLoggato.id));
-                if (vistaAttuale === 'lista') renderLista(filtrati); else renderCalendario(filtrati);
-                if (utenteLoggato.ruolo === 'manager') caricaStatisticheMensili();
-            });
-        }
-
-        function renderLista(turni) {
-            const box = document.getElementById('lista-turni');
-            const meseSel = document.getElementById('mese-calendario').value || meseCorrenteStr;
-            const filtrati = turni.filter(t => t.giorno && t.giorno.startsWith(meseSel));
-            if (!filtrati.length) { box.innerHTML = `<div class="text-center text-gray-500 py-8 bg-gray-50 rounded-xl border border-dashed">Nessun turno per il mese selezionato.</div>`; return; }
-
-            box.innerHTML = filtrati.map(t => {
-                const isProp = Number(t.utente_id) === Number(utenteLoggato.id);
-                const isSost = Number(t.sostituto_id) === Number(utenteLoggato.id);
-                const isMgr = utenteLoggato.ruolo === 'manager';
-                const puoAcc = !isMgr && !isProp && utenteHaReparto(utenteLoggato, t.reparto);
-                const orarioSafe = (t.orario || '').replace(/'/g, "\\'");
-
-                let azioni = '';
-                if (t.stato === 'proposta') {
-                    if (isMgr) azioni = `<button onclick="confermaTurno(${t.id})" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded text-sm font-bold">✅ Accetta</button> <button onclick="rifiutaProposta(${t.id})" class="bg-red-500 hover:bg-red-600 text-white px-3 py-1 rounded text-sm font-bold">❌ Rifiuta</button>`;
-                    else if (isProp) azioni = `<button onclick="eliminaTurno(${t.id})" class="bg-red-500 text-white px-3 py-1 rounded text-sm font-bold">🗑️ Ritira</button>`;
-                } else if (t.stato === 'scambio') {
-                    if (puoAcc) azioni += `<button onclick="accettaScambio(${t.id})" class="bg-purple-600 text-white px-3 py-1 rounded text-sm font-bold">✋ Accetta</button> `;
-                    if (isProp || isMgr) azioni += `<button onclick="annullaScambio(${t.id})" class="bg-gray-600 text-white px-3 py-1 rounded text-sm font-bold">❌ Annulla</button>`;
-                } else if (t.stato === 'scambio_proposto') {
-                    if (isMgr) azioni = `<button onclick="approvaScambio(${t.id})" class="bg-green-600 text-white px-3 py-1 rounded text-sm font-bold">✅ Accetta</button> <button onclick="rifiutaScambio(${t.id})" class="bg-red-500 text-white px-3 py-1 rounded text-sm font-bold">❌ Rifiuta</button>`;
-                    else if (isSost) azioni = `<button onclick="ritiraScambio(${t.id})" class="bg-amber-600 text-white px-3 py-1 rounded text-sm font-bold">↩️ Ritira</button>`;
-                } else if (t.stato === 'indisponibile') {
-                    if (isMgr || isProp) azioni = `<button onclick="eliminaTurno(${t.id})" class="bg-red-500 text-white px-3 py-1 rounded text-sm font-bold">🗑️ Annulla</button>`;
-                } else {
-                    if (isProp) azioni += `<button onclick="richiediScambio(${t.id})" class="bg-purple-600 text-white px-3 py-1 rounded text-sm font-bold">🔄 Scambio</button> `;
-                    if (isMgr) azioni += `<button onclick="modificaOrario(${t.id}, '${orarioSafe}')" class="bg-blue-500 text-white px-3 py-1 rounded text-sm font-bold">✏️ Orario</button> <button onclick="eliminaTurno(${t.id})" class="bg-red-500 text-white px-3 py-1 rounded text-sm font-bold">🗑️</button>`;
-                }
-
-                return `<div class="p-4 rounded-lg border-l-4 ${t.stato === 'indisponibile' ? 'border-red-500 bg-red-50' : t.stato === 'proposta' ? 'border-yellow-500 bg-yellow-50' : t.stato.startsWith('scambio') ? 'border-purple-500 bg-purple-50' : 'border-blue-500 bg-white'} shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-2">
-                    <div>
-                        <div class="font-bold text-gray-900">${t.giorno} | ${t.orario} <span class="text-xs uppercase text-gray-500">[${t.stato}]</span></div>
-                        <div class="text-sm text-gray-700">👤 <strong>${t.nome_proprietario || '-'}</strong>${t.nome_sostituto ? ` ➔ <strong>${t.nome_sostituto}</strong>` : ''} • ${t.reparto || '-'}${t.nome_veicolo ? ` • 🚗 ${t.nome_veicolo}` : ''}</div>
-                    </div>
-                    <div class="flex flex-wrap gap-1.5">${azioni}</div>
-                </div>`;
-            }).join('');
-        }
-
-        function renderCalendario(turni) {
-            const box = document.getElementById('calendario-turni');
-            const [anno, mese] = (document.getElementById('mese-calendario').value || meseCorrenteStr).split('-').map(Number);
-            const offset = (new Date(anno, mese - 1, 1).getDay() + 6) % 7;
-            const giorni = new Date(anno, mese, 0).getDate();
-            const map = {};
-            turni.forEach(t => { (map[t.giorno] = map[t.giorno] || []).push(t); });
-
-            let html = `<div class="min-w-[800px] grid grid-cols-7 bg-gray-200 gap-px border rounded-xl overflow-hidden">`;
-            ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'].forEach(g => html += `<div class="bg-gray-900 text-white text-center text-xs font-bold py-2">${g}</div>`);
-            for (let i = 0; i < offset; i++) html += `<div class="bg-gray-50 min-h-[100px]"></div>`;
-            for (let d = 1; d <= giorni; d++) {
-                const ds = `${anno}-${String(mese).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-                const evs = map[ds] || [];
-                html += `<div class="bg-white min-h-[110px] p-1.5 flex flex-col gap-1"><div class="text-xs font-bold text-gray-600">${d}</div>`;
-                evs.forEach(t => {
-                    const isProp = t.stato === 'proposta';
-                    html += `<div class="p-1 rounded text-[11px] ${isProp ? 'bg-amber-50 border-l-2 border-amber-500 text-amber-900' : 'bg-blue-50 border-l-2 border-blue-500'} truncate"><b>${t.nome_proprietario}</b> ${t.orario}${isProp ? ' (Proposta)' : ''}</div>`;
-                });
-                html += `</div>`;
-            }
-            html += `</div>`;
-            box.innerHTML = html;
-        }
-
-        // --- AZIONI TURNI ---
-        window.richiediScambio = id => confirm("Proporre lo scambio?") && apiFetch(`/api/turni/${id}/richiedi-scambio`, { method: 'PUT' }).then(caricaTurni);
-        window.annullaScambio = id => confirm("Annullare lo scambio?") && apiFetch(`/api/turni/${id}/annulla-scambio`, { method: 'PUT' }).then(caricaTurni);
-        window.accettaScambio = id => confirm("Accettare questo turno?") && apiFetch(`/api/turni/${id}/accetta-scambio`, { method: 'PUT' }).then(r => r.json()).then(d => { if (d.success === false) alert(d.message); caricaTurni(); });
-        window.ritiraScambio = id => confirm("Ritirare disponibilità?") && apiFetch(`/api/turni/${id}/ritira-scambio`, { method: 'PUT' }).then(caricaTurni);
-        window.approvaScambio = id => confirm("Approvare lo scambio?") && inviaRichiestaTurnoConControlli(`/api/turni/${id}/approva-scambio`, 'PUT', {}, caricaTurni);
-        window.rifiutaScambio = id => confirm("Rifiutare lo scambio?") && apiFetch(`/api/turni/${id}/rifiuta-scambio`, { method: 'PUT' }).then(caricaTurni);
-        window.confermaTurno = id => inviaRichiestaTurnoConControlli(`/api/turni/${id}/conferma`, 'PUT', {}, caricaTurni);
-        window.rifiutaProposta = id => confirm("Rifiutare ed eliminare questa proposta di disponibilità?") && apiFetch(`/api/turni/${id}`, { method: 'DELETE' }).then(caricaTurni);
-        window.eliminaTurno = id => confirm("Eliminare?") && apiFetch(`/api/turni/${id}`, { method: 'DELETE' }).then(caricaTurni);
-        window.modificaOrario = (id, cur) => { const n = prompt("Nuovo orario:", cur); if (n && n !== cur) inviaRichiestaTurnoConControlli(`/api/turni/${id}/orario`, 'PUT', { orario: n.trim() }, caricaTurni); };
-
-        // --- MODULO CHAT DI REPARTO IN TEMPO REALE (SSE) ---
-        let chatCanaliDisponibili = [];
-        let chatRepartoAttivo = '';
-        let chatMessaggiCache = {};
-        let chatNonLetti = {};
+        let currentUser = null;
+        let impostazioni = {};
+        let reparti = [];
+        let utenti = [];
+        let veicoli = [];
+        let turni = [];
+        let lastStatsData = null;
+
+        // Stato Chat
+        let chatCanali = [];
+        let chatCanaleAttivo = '';
         let chatEventSource = null;
+        let chatUnreadCount = 0;
 
-        function escapeHtmlChat(str) {
-            return String(str || '')
+        async function api(url, options = {}) {
+            const opts = {
+                headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+                credentials: 'same-origin',
+                ...options
+            };
+            const res = await fetch(url, opts);
+            if (res.status === 401 && !url.includes('/api/login') && !url.includes('/api/me')) {
+                mostraAuth();
+                throw new Error('Sessione scaduta');
+            }
+            return res.json();
+        }
+
+        function escapeHtml(str) {
+            return String(str ?? '')
                 .replace(/&/g, '&amp;')
                 .replace(/</g, '&lt;')
                 .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;')
-                .replace(/'/g, '&#039;');
+                .replace(/"/g, '&quot;');
         }
 
-        function chiudiChatSSE() {
-            if (chatEventSource) {
-                chatEventSource.close();
-                chatEventSource = null;
+        function mostraAuth() {
+            chiudiChatStream();
+            document.getElementById('view-auth').classList.remove('hidden');
+            document.getElementById('view-superadmin').classList.add('hidden');
+            document.getElementById('view-app').classList.add('hidden');
+        }
+
+        // --- INIZIALIZZAZIONE ---
+        window.addEventListener('DOMContentLoaded', async () => {
+            const params = new URLSearchParams(window.location.search);
+            const inviteToken = params.get('invite_token');
+            const resetToken = params.get('reset_token');
+            if (inviteToken || resetToken) {
+                apriModalImpostaPasswordDaToken(inviteToken || resetToken, Boolean(inviteToken));
+                return;
             }
-            chatCanaliDisponibili = [];
-            chatRepartoAttivo = '';
-            chatMessaggiCache = {};
-            chatNonLetti = {};
-            const box = document.getElementById('sezione-chat-reparto');
-            if (box) box.classList.add('hidden');
-        }
-
-        async function inizializzaChatReparti() {
-            const box = document.getElementById('sezione-chat-reparto');
-            if (!box || !utenteLoggato || utenteLoggato.ruolo === 'superadmin') return;
 
             try {
-                const res = await apiFetch('/api/chat/canali');
-                const data = await res.json();
-                chatCanaliDisponibili = Array.isArray(data.canali) ? data.canali : [];
+                const me = await api('/api/me');
+                if (me.authenticated && me.utente) {
+                    avviaSessioneUtente(me.utente);
+                } else {
+                    mostraAuth();
+                }
+            } catch {
+                mostraAuth();
+            }
+        });
 
-                if (chatCanaliDisponibili.length === 0) {
-                    box.classList.add('hidden');
+        async function avviaSessioneUtente(utente) {
+            currentUser = utente;
+            document.getElementById('view-auth').classList.add('hidden');
+
+            if (utente.isSuperAdmin && !utente.impersonating) {
+                document.getElementById('view-app').classList.add('hidden');
+                document.getElementById('view-superadmin').classList.remove('hidden');
+                await caricaAziendeSuperAdmin();
+                return;
+            }
+
+            document.getElementById('view-superadmin').classList.add('hidden');
+            document.getElementById('view-app').classList.remove('hidden');
+
+            const isManager = utente.ruolo === 'manager' || utente.isSuperAdmin;
+            document.querySelectorAll('.manager-only').forEach(el => {
+                el.classList.toggle('hidden', !isManager);
+            });
+
+            document.getElementById('impersonate-banner').classList.toggle('hidden', !utente.impersonating);
+            document.getElementById('label-tab-nuovo').textContent = isManager ? '➕ Assegna Turno' : '✋ Proposta / Assenza';
+            document.getElementById('titolo-form-turno').textContent = isManager ? '➕ Assegna Nuovo Turno' : '✋ Invia Proposta o Segnala Assenza';
+
+            const oggi = new Date().toISOString().split('T')[0];
+            document.getElementById('turno-giorno').value = oggi;
+            document.getElementById('stats-mese').value = oggi.slice(0, 7);
+
+            await caricaDatiApp();
+            await inizializzaChatReparto();
+            verificaStatoPush();
+        }
+
+        // --- LOGIN / LOGOUT / TOKEN ---
+        document.getElementById('form-login').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const email = document.getElementById('login-email').value.trim();
+            const password = document.getElementById('login-password').value;
+            try {
+                const res = await api('/api/login', {
+                    method: 'POST',
+                    body: JSON.stringify({ email, password })
+                });
+                if (!res.success) {
+                    alert(res.message || 'Errore di accesso');
                     return;
                 }
-
-                box.classList.remove('hidden');
-                if (!chatRepartoAttivo || !chatCanaliDisponibili.includes(chatRepartoAttivo)) {
-                    chatRepartoAttivo = chatCanaliDisponibili[0];
-                }
-
-                renderTabsChatReparti();
-                await caricaMessaggiChat(chatRepartoAttivo);
-                avviaStreamChatSSE();
+                avviaSessioneUtente(res.utente);
             } catch (err) {
-                console.error("Errore init chat:", err);
+                alert('Errore di connessione al server.');
+            }
+        });
+
+        async function eseguiLogout() {
+            await api('/api/logout', { method: 'POST' });
+            currentUser = null;
+            mostraAuth();
+        }
+
+        function apriModalImpostaPasswordDaToken(token, isInvite) {
+            mostraAuth();
+            apriModal(
+                isInvite ? '✅ Attiva il tuo Account' : '🔑 Reimposta Password',
+                `<form id="form-token-pass">
+                    <p style="font-size:0.88rem; color:var(--muted); margin-bottom:12px;">
+                        Scegli una nuova password personale di almeno 8 caratteri.
+                    </p>
+                    <div class="form-group">
+                        <label>Nuova Password</label>
+                        <input type="password" id="tok-new-pass" minlength="8" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Conferma Password</label>
+                        <input type="password" id="tok-conf-pass" minlength="8" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-block">Conferma e Accedi</button>
+                </form>`
+            );
+            document.getElementById('form-token-pass').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const p1 = document.getElementById('tok-new-pass').value;
+                const p2 = document.getElementById('tok-conf-pass').value;
+                if (p1 !== p2) return alert('Le password non coincidono.');
+                const res = await api('/api/reimposta-password', {
+                    method: 'POST',
+                    body: JSON.stringify({ token, nuova_password: p1 })
+                });
+                if (!res.success) return alert(res.message || 'Token non valido o scaduto.');
+                window.history.replaceState({}, '', '/');
+                chiudiModal();
+                avviaSessioneUtente(res.utente);
+            });
+        }
+
+        function apriModalPasswordDimenticata() {
+            apriModal('🔑 Recupero Password', `
+                <form id="form-forgot">
+                    <p style="font-size:0.88rem; color:var(--muted); margin-bottom:12px;">
+                        Inserisci la tua email aziendale per ricevere il link di reset.
+                    </p>
+                    <div class="form-group">
+                        <label>Email</label>
+                        <input type="email" id="forgot-email" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-block">Invia Link</button>
+                </form>
+            `);
+            document.getElementById('form-forgot').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const email = document.getElementById('forgot-email').value.trim();
+                const res = await api('/api/password-dimenticata', { method: 'POST', body: JSON.stringify({ email }) });
+                alert(res.message);
+                chiudiModal();
+            });
+        }
+
+        function apriModalReinviaVerifica() {
+            apriModal('📧 Reinvia Attivazione', `
+                <form id="form-resend-ver">
+                    <div class="form-group">
+                        <label>Email dell'account da attivare</label>
+                        <input type="email" id="resend-email" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-block">Reinvia Email</button>
+                </form>
+            `);
+            document.getElementById('form-resend-ver').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const email = document.getElementById('resend-email').value.trim();
+                const res = await api('/api/reinvia-verifica', { method: 'POST', body: JSON.stringify({ email }) });
+                alert(res.message);
+                chiudiModal();
+            });
+        }
+
+        function apriModalCambiaPassword() {
+            apriModal('🔑 Cambia la tua Password', `
+                <form id="form-change-pass">
+                    <div class="form-group">
+                        <label>Password Attuale</label>
+                        <input type="password" id="cp-old" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Nuova Password (min. 8 caratteri)</label>
+                        <input type="password" id="cp-new" minlength="8" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-block">Aggiorna Password</button>
+                </form>
+            `);
+            document.getElementById('form-change-pass').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const res = await api('/api/me/password', {
+                    method: 'PUT',
+                    body: JSON.stringify({
+                        password_attuale: document.getElementById('cp-old').value,
+                        nuova_password: document.getElementById('cp-new').value
+                    })
+                });
+                if (!res.success) return alert(res.message || 'Errore');
+                alert('Password aggiornata con successo!');
+                chiudiModal();
+            });
+        }
+
+        // --- SUPER ADMIN ---
+        async function caricaAziendeSuperAdmin() {
+            const lista = await api('/api/superadmin/aziende');
+            const tbody = document.getElementById('sa-lista-aziende');
+            tbody.innerHTML = lista.map(a => `
+                <tr>
+                    <td><strong>#${a.id}</strong></td>
+                    <td>${escapeHtml(a.emoji_business || '🏢')} ${escapeHtml(a.nome_locale)}</td>
+                    <td>${escapeHtml(a.email_titolare || '-')}</td>
+                    <td>${a.totale_utenti}</td>
+                    <td>${a.totale_turni}</td>
+                    <td style="display:flex; gap:6px; flex-wrap:wrap;">
+                        <button class="btn btn-primary btn-sm" onclick="accediAziendaSA(${a.id})">Entra come Titolare</button>
+                        <button class="btn btn-outline btn-sm" onclick="modificaCodiceSA(${a.id})">Cambia #</button>
+                        <button class="btn btn-danger btn-sm" onclick="eliminaAziendaSA(${a.id}, '${escapeHtml(a.nome_locale)}')">Elimina</button>
+                    </td>
+                </tr>
+            `).join('') || '<tr><td colspan="6">Nessuna attività presente.</td></tr>';
+        }
+
+        document.getElementById('form-sa-nuova-azienda').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const payload = {
+                codice: document.getElementById('sa-codice').value,
+                nome_locale: document.getElementById('sa-nome').value,
+                emoji_business: document.getElementById('sa-emoji').value,
+                email_titolare: document.getElementById('sa-email').value,
+                password_titolare: document.getElementById('sa-pass').value
+            };
+            const res = await api('/api/superadmin/aziende', { method: 'POST', body: JSON.stringify(payload) });
+            if (!res.success) return alert(res.message || 'Errore creazione');
+            alert(res.emailSent ? 'Attività creata e invito email inviato al Titolare!' : 'Attività creata!');
+            e.target.reset();
+            await caricaAziendeSuperAdmin();
+        });
+
+        async function accediAziendaSA(id) {
+            const res = await api(`/api/superadmin/accedi-azienda/${id}`, { method: 'POST' });
+            if (res.success) avviaSessioneUtente(res.utente);
+        }
+
+        async function tornaSuperAdmin() {
+            await api('/api/superadmin/torna', { method: 'POST' });
+            const me = await api('/api/me');
+            avviaSessioneUtente(me.utente);
+        }
+
+        async function modificaCodiceSA(vecchioId) {
+            const nuovo = prompt(`Inserisci il nuovo codice numerico per l'attività #${vecchioId}:`);
+            if (!nuovo) return;
+            const res = await api(`/api/superadmin/aziende/${vecchioId}/codice`, {
+                method: 'PUT',
+                body: JSON.stringify({ nuovo_codice: parseInt(nuovo, 10) })
+            });
+            if (!res.success) return alert(res.message);
+            await caricaAziendeSuperAdmin();
+        }
+
+        async function eliminaAziendaSA(id, nome) {
+            if (!confirm(`Eliminare definitivamente "${nome}" (#${id}) e tutti i suoi dati?`)) return;
+            await api(`/api/superadmin/aziende/${id}`, { method: 'DELETE' });
+            await caricaAziendeSuperAdmin();
+        }
+
+        // --- CARICAMENTO DATI APPLICAZIONE ---
+        async function caricaDatiApp() {
+            const [imp, rep, ut, vei, tur] = await Promise.all([
+                api('/api/impostazioni'),
+                api('/api/reparti'),
+                api('/api/utenti'),
+                api('/api/veicoli'),
+                api('/api/turni')
+            ]);
+
+            impostazioni = imp || {};
+            reparti = rep || [];
+            utenti = ut || [];
+            veicoli = vei || [];
+            turni = tur || [];
+
+            document.getElementById('app-emoji').textContent = impostazioni.emoji_business || '🏢';
+            document.getElementById('app-nome-business').textContent = impostazioni.nome_business || 'Gestionale Turni';
+            const ruoloLabel = currentUser.ruolo === 'manager' ? 'Manager / Titolare' : `Staff (${currentUser.reparto || 'Nessun reparto'})`;
+            document.getElementById('app-user-meta').textContent = `${currentUser.nome} • ${ruoloLabel}`;
+
+            popolaSelectFiltriEForm();
+            renderTurni();
+            renderScambi();
+
+            if (currentUser.ruolo === 'manager' || currentUser.isSuperAdmin) {
+                renderGestioneLocale();
+                caricaStatistiche();
             }
         }
 
-        function renderTabsChatReparti() {
-            const container = document.getElementById('chat-tabs-reparti');
-            if (!container) return;
-            container.innerHTML = '';
+        function cambiaTab(tabId) {
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
+            document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('hidden', p.id !== tabId));
+        }
 
-            chatCanaliDisponibili.forEach(reparto => {
-                const isAttivo = reparto === chatRepartoAttivo;
-                const unread = chatNonLetti[reparto.toLowerCase()] || 0;
-                const btn = document.createElement('button');
-                btn.type = 'button';
-                btn.className = isAttivo
-                    ? 'px-3.5 py-1.5 rounded-lg font-bold text-sm bg-sky-600 text-white shadow-sm flex items-center gap-1.5'
-                    : 'px-3.5 py-1.5 rounded-lg font-semibold text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 flex items-center gap-1.5';
-                btn.innerHTML = `<span>#${escapeHtmlChat(reparto)}</span>${unread > 0 ? `<span class="bg-red-500 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded-full">${unread}</span>` : ''}`;
-                btn.onclick = async () => {
-                    chatRepartoAttivo = reparto;
-                    chatNonLetti[reparto.toLowerCase()] = 0;
-                    renderTabsChatReparti();
-                    await caricaMessaggiChat(reparto);
-                };
-                container.appendChild(btn);
+        function popolaSelectFiltriEForm() {
+            // Filtri bacheca
+            const fRep = document.getElementById('filtro-reparto');
+            const valRep = fRep.value;
+            fRep.innerHTML = '<option value="">Tutti i reparti</option>' + reparti.map(r => `<option value="${escapeHtml(r.nome)}">${escapeHtml(r.nome)}</option>`).join('');
+            fRep.value = valRep;
+
+            const fUt = document.getElementById('filtro-utente');
+            const valUt = fUt.value;
+            fUt.innerHTML = '<option value="">Tutti</option>' + utenti.map(u => `<option value="${u.id}">${escapeHtml(u.nome)}</option>`).join('');
+            fUt.value = valUt;
+
+            // Form nuovo turno
+            const isManager = currentUser.ruolo === 'manager' || currentUser.isSuperAdmin;
+            const selStato = document.getElementById('turno-stato');
+            if (isManager) {
+                selStato.innerHTML = `
+                    <option value="confermato">✅ Turno Confermato</option>
+                    <option value="indisponibile">🚫 Assenza / Indisponibilità</option>
+                `;
+                const staffList = utenti.filter(u => u.ruolo !== 'manager');
+                document.getElementById('turno-utente').innerHTML = (staffList.length ? staffList : utenti)
+                    .map(u => `<option value="${u.id}">${escapeHtml(u.nome)} (${escapeHtml(u.reparto || '-')})</option>`).join('');
+            } else {
+                selStato.innerHTML = `
+                    <option value="proposta">✋ Proposta Disponibilità Turno</option>
+                    <option value="indisponibile">🚫 Segnala Assenza / Indisponibilità</option>
+                `;
+            }
+
+            document.getElementById('turno-veicolo').innerHTML = '<option value="">-- Nessun veicolo --</option>' +
+                veicoli.map(v => `<option value="${v.id}">${escapeHtml(v.nome)} (${escapeHtml(v.tipo)})</option>`).join('');
+
+            aggiornaCampiFormTurno();
+            aggiornaRepartiPerUtente();
+        }
+
+        function aggiornaCampiFormTurno() {
+            const stato = document.getElementById('turno-stato').value;
+            const isAssenza = stato === 'indisponibile';
+            document.getElementById('wrap-turno-reparto').classList.toggle('hidden', isAssenza);
+            if (isAssenza) {
+                document.getElementById('wrap-turno-veicolo').classList.add('hidden');
+            } else {
+                aggiornaVisibilitaVeicolo();
+            }
+        }
+
+        function aggiornaRepartiPerUtente() {
+            const isManager = currentUser.ruolo === 'manager' || currentUser.isSuperAdmin;
+            let compiti = [];
+            if (isManager) {
+                const uid = Number(document.getElementById('turno-utente').value);
+                const u = utenti.find(x => Number(x.id) === uid);
+                compiti = u && u.reparto ? u.reparto.split(',').map(s => s.trim()).filter(Boolean) : [];
+            } else {
+                compiti = currentUser.reparto ? currentUser.reparto.split(',').map(s => s.trim()).filter(Boolean) : [];
+            }
+
+            const opzReparti = compiti.length > 0 ? compiti : reparti.map(r => r.nome);
+            document.getElementById('turno-reparto').innerHTML = opzReparti
+                .map(r => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join('');
+            aggiornaVisibilitaVeicolo();
+        }
+
+        function aggiornaVisibilitaVeicolo() {
+            const isManager = currentUser.ruolo === 'manager' || currentUser.isSuperAdmin;
+            const stato = document.getElementById('turno-stato').value;
+            if (!isManager || stato === 'indisponibile') {
+                document.getElementById('wrap-turno-veicolo').classList.add('hidden');
+                return;
+            }
+            const repNome = document.getElementById('turno-reparto').value;
+            const repObj = reparti.find(r => r.nome.toLowerCase() === repNome.toLowerCase());
+            document.getElementById('wrap-turno-veicolo').classList.toggle('hidden', !(repObj && repObj.richiede_veicolo));
+        }
+
+        // --- INVIO NUOVO TURNO ---
+        document.getElementById('form-nuovo-turno').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            await inviaNuovoTurno(false);
+        });
+
+        async function inviaNuovoTurno(forzaRiposo = false) {
+            const isManager = currentUser.ruolo === 'manager' || currentUser.isSuperAdmin;
+            const payload = {
+                stato: document.getElementById('turno-stato').value,
+                utente_id: isManager ? Number(document.getElementById('turno-utente').value) : Number(currentUser.id),
+                giorno: document.getElementById('turno-giorno').value,
+                orario: document.getElementById('turno-orario').value.trim(),
+                reparto: document.getElementById('turno-reparto').value,
+                veicolo_id: document.getElementById('turno-veicolo').value || null,
+                ricorrenza: isManager ? Number(document.getElementById('turno-ricorrenza').value || 1) : 1,
+                forza_riposo: forzaRiposo
+            };
+
+            const res = await api('/api/turni', { method: 'POST', body: JSON.stringify(payload) });
+            if (res.richiedeConfermaRiposo) {
+                if (confirm(`⚠️ Avviso Riposo Minimo CCNL:\n\n${res.warnings.join('\n')}\n\nVuoi forzare comunque l'assegnazione?`)) {
+                    await inviaNuovoTurno(true);
+                }
+                return;
+            }
+            if (!res.success) return alert(res.message || 'Errore salvataggio turno');
+
+            document.getElementById('turno-orario').value = '';
+            cambiaTab('tab-bacheca');
+            await caricaDatiApp();
+        }
+
+        // --- RENDER BACHECA TURNI ---
+        function formattaDataItaliana(yyyyMmDd) {
+            const [y, m, d] = yyyyMmDd.split('-').map(Number);
+            const dt = new Date(Date.UTC(y, m - 1, d));
+            return dt.toLocaleDateString('it-IT', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric', timeZone: 'UTC' });
+        }
+
+        function getRangeSettimanaCorrente() {
+            const now = new Date();
+            const day = now.getDay();
+            const diffToMon = (day === 0 ? -6 : 1 - day);
+            const mon = new Date(now);
+            mon.setDate(now.getDate() + diffToMon);
+            const sun = new Date(mon);
+            sun.setDate(mon.getDate() + 6);
+            return {
+                start: mon.toISOString().split('T')[0],
+                end: sun.toISOString().split('T')[0]
+            };
+        }
+
+        function renderTurni() {
+            const periodo = document.getElementById('filtro-periodo').value;
+            const fReparto = document.getElementById('filtro-reparto').value;
+            const fUtente = document.getElementById('filtro-utente').value;
+            const fStato = document.getElementById('filtro-stato').value;
+
+            const oggi = new Date().toISOString().split('T')[0];
+            const tra14 = new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0];
+            const meseCorr = oggi.slice(0, 7);
+            const sett = getRangeSettimanaCorrente();
+
+            const filtrati = turni.filter(t => {
+                if (periodo === 'settimana' && (t.giorno < sett.start || t.giorno > sett.end)) return false;
+                if (periodo === 'prossimi14' && (t.giorno < oggi || t.giorno > tra14)) return false;
+                if (periodo === 'mese' && !t.giorno.startsWith(meseCorr)) return false;
+                if (fReparto && (t.reparto || '').toLowerCase() !== fReparto.toLowerCase()) return false;
+                if (fUtente && String(t.utente_id) !== String(fUtente)) return false;
+                if (fStato && t.stato !== fStato) return false;
+                return true;
             });
+
+            const container = document.getElementById('lista-turni-container');
+            if (filtrati.length === 0) {
+                container.innerHTML = '<p style="color:var(--muted); text-align:center; padding:24px;">Nessun turno trovato per i filtri selezionati.</p>';
+                return;
+            }
+
+            const gruppi = {};
+            filtrati.forEach(t => {
+                if (!gruppi[t.giorno]) gruppi[t.giorno] = [];
+                gruppi[t.giorno].push(t);
+            });
+
+            const isManager = currentUser.ruolo === 'manager' || currentUser.isSuperAdmin;
+            const labelStati = {
+                confermato: 'Confermato',
+                proposta: 'Proposta Staff',
+                indisponibile: 'Assenza / Indisponibile',
+                scambio: 'Scambio Aperto',
+                scambio_proposto: 'Scambio da Approvare'
+            };
+
+            container.innerHTML = Object.keys(gruppi).sort().map(giorno => {
+                const itemsHtml = gruppi[giorno].map(t => {
+                    const isMio = Number(t.utente_id) === Number(currentUser.id);
+                    const actions = [];
+
+                    if (isManager && t.stato === 'proposta') {
+                        actions.push(`<button class="btn btn-success btn-sm" onclick="confermaProposta(${t.id})">✅ Conferma</button>`);
+                    }
+                    if (isManager && t.stato !== 'indisponibile') {
+                        actions.push(`<button class="btn btn-outline btn-sm" onclick="modificaOrarioTurno(${t.id}, '${escapeHtml(t.orario)}')">✏️ Orario</button>`);
+                    }
+                    if (isMio && t.stato === 'confermato') {
+                        actions.push(`<button class="btn btn-purple btn-sm" onclick="richiediScambio(${t.id})">🔄 Chiedi Scambio</button>`);
+                    }
+                    if ((isMio || isManager) && t.stato === 'scambio') {
+                        actions.push(`<button class="btn btn-outline btn-sm" onclick="annullaScambio(${t.id})">Annulla Scambio</button>`);
+                    }
+                    if (isManager && t.stato === 'scambio_proposto') {
+                        actions.push(`<button class="btn btn-success btn-sm" onclick="approvaScambio(${t.id})">✅ Approva Scambio</button>`);
+                        actions.push(`<button class="btn btn-danger btn-sm" onclick="rifiutaScambio(${t.id})">✖ Rifiuta</button>`);
+                    }
+                    if (isManager || (isMio && ['proposta', 'indisponibile'].includes(t.stato))) {
+                        actions.push(`<button class="btn btn-danger btn-sm" onclick="eliminaTurno(${t.id})">🗑️</button>`);
+                    }
+
+                    return `
+                        <div class="turno-item stato-${escapeHtml(t.stato)}">
+                            <div>
+                                <div style="font-weight:700; font-size:0.96rem;">
+                                    ⏰ ${escapeHtml(t.orario)} — ${escapeHtml(t.nome_proprietario || 'Dipendente')}
+                                    <span class="badge badge-${escapeHtml(t.stato)}">${labelStati[t.stato] || t.stato}</span>
+                                </div>
+                                <div style="font-size:0.83rem; color:var(--muted); margin-top:2px;">
+                                    ${t.reparto ? `🏷️ <strong>${escapeHtml(t.reparto)}</strong>` : ''}
+                                    ${t.nome_veicolo ? ` • 🛵 ${escapeHtml(t.nome_veicolo)}` : ''}
+                                    ${t.nome_sostituto ? ` • 🤝 Sostituto proposto: <strong>${escapeHtml(t.nome_sostituto)}</strong>` : ''}
+                                </div>
+                            </div>
+                            <div class="turno-actions">${actions.join('')}</div>
+                        </div>
+                    `;
+                }).join('');
+
+                return `
+                    <div class="day-group">
+                        <div class="day-header">
+                            <span style="text-transform:capitalize;">📆 ${formattaDataItaliana(giorno)}</span>
+                            <span>${gruppi[giorno].length} ${gruppi[giorno].length === 1 ? 'voce' : 'voci'}</span>
+                        </div>
+                        ${itemsHtml}
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // --- AZIONI SUI TURNI & SCAMBI ---
+        async function confermaProposta(id, forzaRiposo = false) {
+            const res = await api(`/api/turni/${id}/conferma`, {
+                method: 'PUT',
+                body: JSON.stringify({ forza_riposo: forzaRiposo })
+            });
+            if (res.richiedeConfermaRiposo) {
+                if (confirm(`⚠️ Avviso Riposo Minimo:\n\n${res.warnings.join('\n')}\n\nConfermare comunque?`)) {
+                    await confermaProposta(id, true);
+                }
+                return;
+            }
+            if (!res.success) return alert(res.message);
+            await caricaDatiApp();
+        }
+
+        async function modificaOrarioTurno(id, attuale, forzaRiposo = false) {
+            const nuovo = forzaRiposo ? attuale : prompt('Inserisci la nuova fascia oraria (es. 19:00 - 24:00):', attuale);
+            if (!nuovo || !nuovo.trim()) return;
+            const res = await api(`/api/turni/${id}/orario`, {
+                method: 'PUT',
+                body: JSON.stringify({ orario: nuovo.trim(), forza_riposo: forzaRiposo })
+            });
+            if (res.richiedeConfermaRiposo) {
+                if (confirm(`⚠️ Avviso Riposo Minimo:\n\n${res.warnings.join('\n')}\n\nSalvare comunque?`)) {
+                    await modificaOrarioTurno(id, nuovo.trim(), true);
+                }
+                return;
+            }
+            if (!res.success) return alert(res.message);
+            await caricaDatiApp();
+        }
+
+        async function eliminaTurno(id) {
+            if (!confirm('Eliminare questo turno dalla bacheca?')) return;
+            const res = await api(`/api/turni/${id}`, { method: 'DELETE' });
+            if (!res.success) return alert(res.message);
+            await caricaDatiApp();
+        }
+
+        async function richiediScambio(id) {
+            if (!confirm('Vuoi mettere questo turno in bacheca scambi per i colleghi del tuo reparto?')) return;
+            const res = await api(`/api/turni/${id}/richiedi-scambio`, { method: 'PUT' });
+            if (!res.success) return alert(res.message);
+            await caricaDatiApp();
+        }
+
+        async function annullaScambio(id) {
+            const res = await api(`/api/turni/${id}/annulla-scambio`, { method: 'PUT' });
+            if (!res.success) return alert(res.message);
+            await caricaDatiApp();
+        }
+
+        async function accettaScambio(id) {
+            if (!confirm('Vuoi proporti per coprire questo turno? Il Titolare dovrà approvare lo scambio.')) return;
+            const res = await api(`/api/turni/${id}/accetta-scambio`, { method: 'PUT' });
+            if (!res.success) return alert(res.message);
+            await caricaDatiApp();
+        }
+
+        async function ritiraScambio(id) {
+            const res = await api(`/api/turni/${id}/ritira-scambio`, { method: 'PUT' });
+            if (!res.success) return alert(res.message);
+            await caricaDatiApp();
+        }
+
+        async function approvaScambio(id, forzaRiposo = false) {
+            const res = await api(`/api/turni/${id}/approva-scambio`, {
+                method: 'PUT',
+                body: JSON.stringify({ forza_riposo: forzaRiposo })
+            });
+            if (res.richiedeConfermaRiposo) {
+                if (confirm(`⚠️ Avviso Riposo Minimo:\n\n${res.warnings.join('\n')}\n\nApprovare comunque lo scambio?`)) {
+                    await approvaScambio(id, true);
+                }
+                return;
+            }
+            if (!res.success) return alert(res.message);
+            await caricaDatiApp();
+        }
+
+        async function rifiutaScambio(id) {
+            const res = await api(`/api/turni/${id}/rifiuta-scambio`, { method: 'PUT' });
+            if (!res.success) return alert(res.message);
+            await caricaDatiApp();
+        }
+
+        function renderScambi() {
+            const scambiAttivi = turni.filter(t => ['scambio', 'scambio_proposto'].includes(t.stato));
+            const badge = document.getElementById('badge-scambi');
+            badge.textContent = scambiAttivi.length;
+            badge.classList.toggle('hidden', scambiAttivi.length === 0);
+
+            const container = document.getElementById('lista-scambi-container');
+            if (scambiAttivi.length === 0) {
+                container.innerHTML = '<p style="color:var(--muted); text-align:center; padding:20px;">Nessuno scambio turno aperto al momento.</p>';
+                return;
+            }
+
+            const isManager = currentUser.ruolo === 'manager' || currentUser.isSuperAdmin;
+            const mieiReparti = (currentUser.reparto || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+
+            container.innerHTML = scambiAttivi.map(t => {
+                const isMio = Number(t.utente_id) === Number(currentUser.id);
+                const isSostituto = Number(t.sostituto_id) === Number(currentUser.id);
+                const stessoReparto = t.reparto && mieiReparti.includes(t.reparto.toLowerCase());
+                const btns = [];
+
+                if (!isManager && t.stato === 'scambio' && !isMio && stessoReparto) {
+                    btns.push(`<button class="btn btn-success btn-sm" onclick="accettaScambio(${t.id})">🤝 Copri questo turno</button>`);
+                }
+                if (t.stato === 'scambio_proposto' && isSostituto) {
+                    btns.push(`<button class="btn btn-outline btn-sm" onclick="ritiraScambio(${t.id})">Ritira disponibilità</button>`);
+                }
+                if ((isMio || isManager) && t.stato === 'scambio') {
+                    btns.push(`<button class="btn btn-outline btn-sm" onclick="annullaScambio(${t.id})">Annulla richiesta</button>`);
+                }
+                if (isManager && t.stato === 'scambio_proposto') {
+                    btns.push(`<button class="btn btn-success btn-sm" onclick="approvaScambio(${t.id})">✅ Approva</button>`);
+                    btns.push(`<button class="btn btn-danger btn-sm" onclick="rifiutaScambio(${t.id})">✖ Rifiuta</button>`);
+                }
+
+                return `
+                    <div class="turno-item stato-${escapeHtml(t.stato)}">
+                        <div>
+                            <div style="font-weight:700;">
+                                📆 ${escapeHtml(t.giorno)} • ⏰ ${escapeHtml(t.orario)} — ${escapeHtml(t.nome_proprietario)}
+                            </div>
+                            <div style="font-size:0.84rem; color:var(--muted);">
+                                Reparto: <strong>${escapeHtml(t.reparto || '-')}</strong>
+                                ${t.stato === 'scambio_proposto' ? ` • 🤝 Sostituto: <strong>${escapeHtml(t.nome_sostituto)}</strong> (in attesa manager)` : ' • In cerca di sostituto'}
+                            </div>
+                        </div>
+                        <div class="turno-actions">${btns.join('')}</div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // --- STATISTICHE MENSILI ---
+        async function caricaStatistiche() {
+            const mese = document.getElementById('stats-mese').value;
+            if (!mese) return;
+            const data = await api(`/api/statistiche/mensili?mese=${encodeURIComponent(mese)}`);
+            lastStatsData = data;
+
+            const ccnl = data.ccnl_info || {};
+            document.getElementById('stats-ccnl-info').innerHTML = `
+                <strong>Contratto applicato:</strong> ${escapeHtml(ccnl.nome || 'FIPE')} •
+                <strong>Fascia Notturna:</strong> ${escapeHtml(ccnl.fasciaNotturna || '24:00 - 06:00')} •
+                <strong>Santo Patrono:</strong> ${escapeHtml(ccnl.santo_patrono || 'Non impostato')}
+            `;
+
+            document.getElementById('stats-riepilogo-body').innerHTML = (data.riepilogo || []).map(r => `
+                <tr>
+                    <td><strong>${escapeHtml(r.nome)}</strong></td>
+                    <td>${escapeHtml(r.reparto || '-')}</td>
+                    <td>${r.totale_turni}</td>
+                    <td>${r.ore_ordinarie} h</td>
+                    <td>${r.ore_notturne} h</td>
+                    <td>${r.ore_domenicali} h</td>
+                    <td>${r.ore_festive} h</td>
+                    <td>${r.ore_notturne_festive} h</td>
+                    <td><strong>${r.totale_ore} h</strong></td>
+                </tr>
+            `).join('') || '<tr><td colspan="9">Nessun dato nel mese selezionato.</td></tr>';
+
+            document.getElementById('stats-dettaglio-body').innerHTML = (data.dettaglio_turni || []).map(d => `
+                <tr>
+                    <td>${escapeHtml(d.giorno)}</td>
+                    <td>${escapeHtml(d.dipendente)}</td>
+                    <td>${escapeHtml(d.reparto)}</td>
+                    <td>${escapeHtml(d.orario)}</td>
+                    <td>${escapeHtml(d.mezzo)}</td>
+                    <td>${d.ore_ordinarie}</td>
+                    <td>${d.ore_notturne}</td>
+                    <td>${d.ore_domenicali}</td>
+                    <td>${d.ore_festive}</td>
+                    <td><strong>${d.totale_ore}</strong></td>
+                </tr>
+            `).join('') || '<tr><td colspan="10">Nessun turno registrato.</td></tr>';
+        }
+
+        function esportaStatisticheCSV() {
+            if (!lastStatsData || !lastStatsData.riepilogo) return alert('Nessun dato da esportare.');
+            const righe = [
+                ['Dipendente', 'Reparti', 'Turni', 'Ore Ordinarie', 'Ore Notturne', 'Ore Domenicali', 'Ore Festive', 'Ore Notturne Festive', 'Totale Ore']
+            ];
+            lastStatsData.riepilogo.forEach(r => {
+                righe.push([r.nome, r.reparto || '', r.totale_turni, r.ore_ordinarie, r.ore_notturne, r.ore_domenicali, r.ore_festive, r.ore_notturne_festive, r.totale_ore]);
+            });
+            const csv = righe.map(row => row.map(v => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\n');
+            const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `riepilogo_ore_${lastStatsData.mese || 'mese'}.csv`;
+            a.click();
+        }
+
+        // --- GESTIONE LOCALE (MANAGER) ---
+        function renderGestioneLocale() {
+            document.getElementById('imp-nome').value = impostazioni.nome_business || '';
+            document.getElementById('imp-emoji').value = impostazioni.emoji_business || '🏢';
+            document.getElementById('imp-ccnl').value = impostazioni.ccnl || 'fipe';
+            document.getElementById('imp-patrono').value = impostazioni.santo_patrono || '';
+
+            // Reparti
+            document.getElementById('lista-reparti-gestione').innerHTML = reparti.map(r => `
+                <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid var(--border); gap:8px;">
+                    <div>
+                        <strong>${escapeHtml(r.nome)}</strong>
+                        <span style="font-size:0.8rem; color:var(--muted);">${r.richiede_veicolo ? '• 🛵 Con mezzo' : ''}</span>
+                    </div>
+                    <div style="display:flex; gap:6px;">
+                        <button class="btn btn-outline btn-sm" onclick="toggleVeicoloReparto(${r.id}, ${!r.richiede_veicolo})">
+                            ${r.richiede_veicolo ? 'Disattiva mezzo' : 'Attiva mezzo'}
+                        </button>
+                        <button class="btn btn-danger btn-sm" onclick="eliminaReparto(${r.id})">🗑️</button>
+                    </div>
+                </div>
+            `).join('') || '<p style="color:var(--muted); font-size:0.85rem;">Nessun reparto configurato.</p>';
+
+            // Veicoli
+            document.getElementById('lista-veicoli-gestione').innerHTML = veicoli.map(v => `
+                <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid var(--border);">
+                    <span>🛵 <strong>${escapeHtml(v.nome)}</strong> (${escapeHtml(v.tipo)})</span>
+                    <button class="btn btn-danger btn-sm" onclick="eliminaVeicolo(${v.id})">🗑️</button>
+                </div>
+            `).join('') || '<p style="color:var(--muted); font-size:0.85rem;">Nessun veicolo registrato.</p>';
+
+            // Checkbox reparti nuovo utente
+            document.getElementById('ut-reparti-checks').innerHTML = reparti.map(r => `
+                <label class="chip-check">
+                    <input type="checkbox" name="nuovo-ut-reparto" value="${escapeHtml(r.nome)}"> ${escapeHtml(r.nome)}
+                </label>
+            `).join('') || '<span style="font-size:0.82rem; color:var(--muted);">Crea prima almeno un reparto.</span>';
+
+            // Tabella utenti
+            document.getElementById('lista-utenti-gestione').innerHTML = utenti.map(u => `
+                <tr>
+                    <td><strong>${escapeHtml(u.nome)}</strong></td>
+                    <td>${escapeHtml(u.email || '-')}</td>
+                    <td>${u.ruolo === 'manager' ? '👑 Manager' : '👤 Staff'}</td>
+                    <td>${escapeHtml(u.reparto || '-')}</td>
+                    <td>${u.email_verificata === false ? '<span class="badge badge-proposta">In attesa attivazione</span>' : '<span class="badge badge-confermato">Attivo</span>'}</td>
+                    <td style="display:flex; gap:6px; flex-wrap:wrap;">
+                        <button class="btn btn-outline btn-sm" onclick="apriModalModificaUtente(${u.id})">✏️ Modifica</button>
+                        ${u.email_verificata === false ? `<button class="btn btn-warning btn-sm" onclick="reinviaInvitoUtente(${u.id})">📧 Invito</button>` : ''}
+                        ${Number(u.id) !== Number(currentUser.id) ? `<button class="btn btn-danger btn-sm" onclick="eliminaUtente(${u.id}, '${escapeHtml(u.nome)}')">🗑️</button>` : ''}
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        document.getElementById('form-impostazioni').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const res = await api('/api/impostazioni', {
+                method: 'PUT',
+                body: JSON.stringify({
+                    nome_business: document.getElementById('imp-nome').value.trim(),
+                    emoji_business: document.getElementById('imp-emoji').value.trim(),
+                    ccnl: document.getElementById('imp-ccnl').value,
+                    santo_patrono: document.getElementById('imp-patrono').value.trim()
+                })
+            });
+            if (res.success) {
+                alert('Impostazioni salvate!');
+                await caricaDatiApp();
+            }
+        });
+
+        document.getElementById('form-nuovo-reparto').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            await api('/api/reparti', {
+                method: 'POST',
+                body: JSON.stringify({
+                    nome: document.getElementById('rep-nome').value.trim(),
+                    richiede_veicolo: document.getElementById('rep-veicolo').checked
+                })
+            });
+            e.target.reset();
+            await caricaDatiApp();
+            await inizializzaChatReparto();
+        });
+
+        async function toggleVeicoloReparto(id, val) {
+            await api(`/api/reparti/${id}/veicolo`, { method: 'PUT', body: JSON.stringify({ richiede_veicolo: val }) });
+            await caricaDatiApp();
+        }
+
+        async function eliminaReparto(id) {
+            if (!confirm('Eliminare questo reparto?')) return;
+            await api(`/api/reparti/${id}`, { method: 'DELETE' });
+            await caricaDatiApp();
+            await inizializzaChatReparto();
+        }
+
+        document.getElementById('form-nuovo-veicolo').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            await api('/api/veicoli', {
+                method: 'POST',
+                body: JSON.stringify({
+                    nome: document.getElementById('vei-nome').value.trim(),
+                    tipo: document.getElementById('vei-tipo').value
+                })
+            });
+            e.target.reset();
+            await caricaDatiApp();
+        });
+
+        async function eliminaVeicolo(id) {
+            if (!confirm('Eliminare questo veicolo?')) return;
+            await api(`/api/veicoli/${id}`, { method: 'DELETE' });
+            await caricaDatiApp();
+        }
+
+        document.getElementById('form-nuovo-utente').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const repartiSelezionati = Array.from(document.querySelectorAll('input[name="nuovo-ut-reparto"]:checked')).map(c => c.value);
+            const res = await api('/api/utenti', {
+                method: 'POST',
+                body: JSON.stringify({
+                    nome: document.getElementById('ut-nome').value.trim(),
+                    email: document.getElementById('ut-email').value.trim(),
+                    ruolo: document.getElementById('ut-ruolo').value,
+                    password: document.getElementById('ut-pass').value,
+                    reparti: repartiSelezionati
+                })
+            });
+            if (!res.success) return alert(res.message || 'Errore aggiunta utente');
+            alert(res.emailSent ? 'Utente aggiunto e invito email inviato!' : 'Utente aggiunto al team!');
+            e.target.reset();
+            await caricaDatiApp();
+        });
+
+        async function reinviaInvitoUtente(id) {
+            const res = await api(`/api/utenti/${id}/reinvia-invito`, { method: 'POST' });
+            alert(res.sent ? 'Link di attivazione inviato via email!' : (res.error || 'Impossibile inviare email.'));
+        }
+
+        function apriModalModificaUtente(id) {
+            const u = utenti.find(x => Number(x.id) === Number(id));
+            if (!u) return;
+            const attuali = (u.reparto || '').split(',').map(s => s.trim().toLowerCase());
+            const checksHtml = reparti.map(r => `
+                <label class="chip-check">
+                    <input type="checkbox" name="edit-ut-rep" value="${escapeHtml(r.nome)}" ${attuali.includes(r.nome.toLowerCase()) ? 'checked' : ''}>
+                    ${escapeHtml(r.nome)}
+                </label>
+            `).join('');
+
+            apriModal(`✏️ Modifica ${escapeHtml(u.nome)}`, `
+                <form id="form-edit-utente">
+                    <div class="form-group">
+                        <label>Email</label>
+                        <input type="email" id="edit-ut-email" value="${escapeHtml(u.email || '')}" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Reparti Abilitati</label>
+                        <div class="chips-grid">${checksHtml}</div>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-block">Salva Modifiche</button>
+                </form>
+            `);
+
+            document.getElementById('form-edit-utente').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const reps = Array.from(document.querySelectorAll('input[name="edit-ut-rep"]:checked')).map(c => c.value);
+                const res = await api(`/api/utenti/${id}/reparti`, {
+                    method: 'PUT',
+                    body: JSON.stringify({
+                        email: document.getElementById('edit-ut-email').value.trim(),
+                        reparti: reps
+                    })
+                });
+                if (!res.success) return alert(res.message || 'Errore aggiornamento');
+                chiudiModal();
+                await caricaDatiApp();
+            });
+        }
+
+        async function eliminaUtente(id, nome) {
+            if (!confirm(`Rimuovere ${nome} dal team?`)) return;
+            await api(`/api/utenti/${id}`, { method: 'DELETE' });
+            await caricaDatiApp();
+        }
+
+        function apriModalEliminaGdpr() {
+            apriModal('⚠️ Cancellazione Definitiva Attività', `
+                <form id="form-gdpr-delete">
+                    <p style="font-size:0.88rem; color:#991b1b; margin-bottom:12px;">
+                        Attenzione: questa azione eliminerà irreversibilmente l'attività, i dipendenti, i turni e la chat.
+                    </p>
+                    <div class="form-group">
+                        <label>Conferma la tua password</label>
+                        <input type="password" id="gdpr-pass" required>
+                    </div>
+                    <button type="submit" class="btn btn-danger btn-block">Elimina Tutto Definitivamente</button>
+                </form>
+            `);
+            document.getElementById('form-gdpr-delete').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const res = await api('/api/azienda/elimina-gdpr', {
+                    method: 'DELETE',
+                    body: JSON.stringify({ password: document.getElementById('gdpr-pass').value })
+                });
+                if (!res.success) return alert(res.message);
+                alert('Attività eliminata definitivamente.');
+                chiudiModal();
+                mostraAuth();
+            });
+        }
+
+        // --- CHAT FLOTTANTE DI REPARTO IN TEMPO REALE (SSE) ---
+        async function inizializzaChatReparto() {
+            const wrapper = document.getElementById('chat-floating-wrapper');
+            try {
+                const data = await api('/api/chat/canali');
+                chatCanali = data.canali || [];
+            } catch {
+                chatCanali = [];
+            }
+
+            if (chatCanali.length === 0) {
+                wrapper.classList.add('hidden');
+                chiudiChatStream();
+                return;
+            }
+
+            wrapper.classList.remove('hidden');
+            const sel = document.getElementById('chat-select-canale');
+            sel.innerHTML = chatCanali.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+
+            if (!chatCanali.includes(chatCanaleAttivo)) {
+                chatCanaleAttivo = chatCanali[0];
+            }
+            sel.value = chatCanaleAttivo;
+
+            await caricaMessaggiChat(chatCanaleAttivo);
+            avviaChatStream();
+        }
+
+        function toggleChatPanel(forceState) {
+            const panel = document.getElementById('pannello-chat-reparto');
+            const willOpen = typeof forceState === 'boolean' ? forceState : panel.classList.contains('hidden');
+            panel.classList.toggle('hidden', !willOpen);
+
+            if (willOpen) {
+                chatUnreadCount = 0;
+                aggiornaBadgeChat();
+                const box = document.getElementById('chat-messages-box');
+                box.scrollTop = box.scrollHeight;
+            }
+        }
+
+        function aggiornaBadgeChat() {
+            const badge = document.getElementById('chat-badge-notifiche');
+            badge.textContent = chatUnreadCount > 99 ? '99+' : String(chatUnreadCount);
+            badge.classList.toggle('hidden', chatUnreadCount <= 0);
+        }
+
+        async function cambiaCanaleChat() {
+            chatCanaleAttivo = document.getElementById('chat-select-canale').value;
+            await caricaMessaggiChat(chatCanaleAttivo);
         }
 
         async function caricaMessaggiChat(reparto) {
             if (!reparto) return;
-            const res = await apiFetch(`/api/chat/messaggi?reparto=${encodeURIComponent(reparto)}`);
-            const data = await res.json();
-            if (data.messaggi) {
-                chatMessaggiCache[reparto.toLowerCase()] = data.messaggi;
-                chatNonLetti[reparto.toLowerCase()] = 0;
-                renderTabsChatReparti();
-                renderMessaggiChat();
-            }
-        }
-
-        function renderMessaggiChat() {
-            const box = document.getElementById('chat-box-messaggi');
-            if (!box) return;
-            const key = (chatRepartoAttivo || '').toLowerCase();
-            const lista = chatMessaggiCache[key] || [];
-
-            if (lista.length === 0) {
-                box.innerHTML = `<div class="text-sm text-gray-400 text-center my-auto">Nessun messaggio ancora in <strong>#${escapeHtmlChat(chatRepartoAttivo)}</strong>. Scrivi il primo!</div>`;
+            const data = await api(`/api/chat/messaggi?reparto=${encodeURIComponent(reparto)}`);
+            const box = document.getElementById('chat-messages-box');
+            const msgs = data.messaggi || [];
+            if (msgs.length === 0) {
+                box.innerHTML = `<div style="text-align:center; color:var(--muted); font-size:0.82rem; margin:auto;">Nessun messaggio questo mese nel reparto <strong>${escapeHtml(reparto)}</strong>.</div>`;
                 return;
             }
-
-            box.innerHTML = lista.map(m => {
-                const isMio = Number(m.utente_id) === Number(utenteLoggato.id);
-                const isManagerMsg = m.ruolo_mittente === 'manager' || m.ruolo_mittente === 'superadmin';
-                const canDelete = isMio || utenteLoggato.ruolo === 'manager' || utenteLoggato.isSuperAdmin;
-                const ora = m.creato_il
-                    ? new Date(m.creato_il).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
-                    : '';
-
-                return `
-                    <div class="flex flex-col ${isMio ? 'items-end' : 'items-start'}">
-                        <div class="max-w-[82%] rounded-xl px-3.5 py-2 shadow-sm ${isMio ? 'bg-sky-600 text-white' : 'bg-white border border-gray-200 text-gray-800'}">
-                            <div class="flex items-center justify-between gap-3 text-[11px] mb-0.5 ${isMio ? 'text-sky-100' : 'text-gray-500'}">
-                                <span class="font-bold">
-                                    ${escapeHtmlChat(m.nome_mittente)}
-                                    ${isManagerMsg ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-700 font-extrabold text-[10px]">Manager</span>' : ''}
-                                </span>
-                                <span class="flex items-center gap-1.5">
-                                    <span>${ora}</span>
-                                    ${canDelete ? `<button type="button" onclick="eliminaMessaggioChat(${m.id})" title="Elimina" class="opacity-70 hover:opacity-100 font-bold">✕</button>` : ''}
-                                </span>
-                            </div>
-                            <div class="text-sm whitespace-pre-wrap break-words">${escapeHtmlChat(m.testo)}</div>
-                        </div>
-                    </div>
-                `;
-            }).join('');
-
+            box.innerHTML = msgs.map(m => renderSingoloMessaggioChat(m)).join('');
             box.scrollTop = box.scrollHeight;
         }
 
-        function avviaStreamChatSSE() {
+        function renderSingoloMessaggioChat(m) {
+            const isMine = Number(m.utente_id) === Number(currentUser.id);
+            const isManager = currentUser.ruolo === 'manager' || currentUser.isSuperAdmin;
+            const ora = m.creato_il ? new Date(m.creato_il).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : '';
+            const ruoloTag = m.ruolo_mittente === 'manager' ? ' • 👑 Manager' : '';
+            const delBtn = (isMine || isManager) ? `<button type="button" class="chat-msg-del" onclick="eliminaMessaggioChat(${m.id})" title="Elimina">🗑️</button>` : '';
+
+            return `
+                <div class="chat-msg ${isMine ? 'mine' : ''}" id="chat-msg-${m.id}">
+                    <div class="chat-msg-meta">
+                        <span><strong>${escapeHtml(m.nome_mittente)}</strong>${ruoloTag} • ${ora}</span>
+                        ${delBtn}
+                    </div>
+                    <div>${escapeHtml(m.testo)}</div>
+                </div>
+            `;
+        }
+
+        function avviaChatStream() {
+            chiudiChatStream();
+            chatEventSource = new EventSource('/api/chat/stream');
+
+            chatEventSource.addEventListener('messaggio', (e) => {
+                try {
+                    const msg = JSON.parse(e.data);
+                    const panelAperto = !document.getElementById('pannello-chat-reparto').classList.contains('hidden');
+                    const stessoCanale = msg.reparto && msg.reparto.toLowerCase() === chatCanaleAttivo.toLowerCase();
+
+                    if (stessoCanale) {
+                        const box = document.getElementById('chat-messages-box');
+                        if (box.querySelector('.chat-msg') === null) box.innerHTML = '';
+                        if (!document.getElementById(`chat-msg-${msg.id}`)) {
+                            box.insertAdjacentHTML('beforeend', renderSingoloMessaggioChat(msg));
+                            box.scrollTop = box.scrollHeight;
+                        }
+                    }
+
+                    if ((!panelAperto || !stessoCanale) && Number(msg.utente_id) !== Number(currentUser.id)) {
+                        chatUnreadCount += 1;
+                        aggiornaBadgeChat();
+                    }
+                } catch {}
+            });
+
+            chatEventSource.addEventListener('elimina', (e) => {
+                try {
+                    const data = JSON.parse(e.data);
+                    const el = document.getElementById(`chat-msg-${data.id}`);
+                    if (el) el.remove();
+                } catch {}
+            });
+
+            chatEventSource.addEventListener('pulizia_mensile', () => {
+                if (chatCanaleAttivo) caricaMessaggiChat(chatCanaleAttivo);
+            });
+        }
+
+        function chiudiChatStream() {
             if (chatEventSource) {
                 chatEventSource.close();
                 chatEventSource = null;
             }
-
-            const badge = document.getElementById('badge-chat-stato');
-            const es = new EventSource('/api/chat/stream', { withCredentials: true });
-            chatEventSource = es;
-
-            es.addEventListener('connected', () => {
-                if (badge) {
-                    badge.textContent = '● In tempo reale';
-                    badge.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800';
-                }
-            });
-
-            es.addEventListener('messaggio', (e) => {
-                try {
-                    const msg = JSON.parse(e.data);
-                    const repKey = (msg.reparto || '').toLowerCase();
-                    if (!chatMessaggiCache[repKey]) chatMessaggiCache[repKey] = [];
-                    if (!chatMessaggiCache[repKey].some(x => Number(x.id) === Number(msg.id))) {
-                        chatMessaggiCache[repKey].push(msg);
-                    }
-
-                    if (repKey === (chatRepartoAttivo || '').toLowerCase()) {
-                        renderMessaggiChat();
-                    } else if (Number(msg.utente_id) !== Number(utenteLoggato.id)) {
-                        chatNonLetti[repKey] = (chatNonLetti[repKey] || 0) + 1;
-                        renderTabsChatReparti();
-                    }
-                } catch {}
-            });
-
-            es.addEventListener('elimina', (e) => {
-                try {
-                    const info = JSON.parse(e.data);
-                    const repKey = (info.reparto || '').toLowerCase();
-                    if (chatMessaggiCache[repKey]) {
-                        chatMessaggiCache[repKey] = chatMessaggiCache[repKey].filter(x => Number(x.id) !== Number(info.id));
-                        if (repKey === (chatRepartoAttivo || '').toLowerCase()) renderMessaggiChat();
-                    }
-                } catch {}
-            });
-
-            es.onerror = () => {
-                if (badge) {
-                    badge.textContent = '● Riconnessione...';
-                    badge.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800';
-                }
-            };
         }
 
         document.getElementById('form-invia-chat').addEventListener('submit', async (e) => {
             e.preventDefault();
             const input = document.getElementById('chat-input-testo');
             const testo = input.value.trim();
-            if (!testo || !chatRepartoAttivo) return;
+            if (!testo || !chatCanaleAttivo) return;
+            input.value = '';
 
-            input.disabled = true;
-            try {
-                const res = await apiFetch('/api/chat/messaggi', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ reparto: chatRepartoAttivo, testo })
-                });
-                const data = await res.json();
-                if (data.success && data.messaggio) {
-                    input.value = '';
-                    const repKey = chatRepartoAttivo.toLowerCase();
-                    if (!chatMessaggiCache[repKey]) chatMessaggiCache[repKey] = [];
-                    if (!chatMessaggiCache[repKey].some(x => Number(x.id) === Number(data.messaggio.id))) {
-                        chatMessaggiCache[repKey].push(data.messaggio);
-                    }
-                    renderMessaggiChat();
-                } else {
-                    alert(data.message || "Errore nell'invio del messaggio.");
-                }
-            } finally {
-                input.disabled = false;
-                input.focus();
-            }
+            const res = await api('/api/chat/messaggi', {
+                method: 'POST',
+                body: JSON.stringify({ reparto: chatCanaleAttivo, testo })
+            });
+            if (!res.success) alert(res.message || 'Errore invio messaggio');
         });
 
-        window.eliminaMessaggioChat = async function(id) {
-            if (!confirm("Eliminare questo messaggio?")) return;
-            const res = await apiFetch(`/api/chat/messaggi/${id}`, { method: 'DELETE' });
-            const data = await res.json();
-            if (!data.success) alert(data.message || "Impossibile eliminare il messaggio.");
-        };
+        async function eliminaMessaggioChat(id) {
+            await api(`/api/chat/messaggi/${id}`, { method: 'DELETE' });
+        }
+
+        // --- NOTIFICHE WEB PUSH ---
+        function urlBase64ToUint8Array(base64String) {
+            const padding = '='.repeat((4 - base64String.length % 4) % 4);
+            const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+            const rawData = window.atob(base64);
+            const outputArray = new Uint8Array(rawData.length);
+            for (let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
+            return outputArray;
+        }
+
+        async function verificaStatoPush() {
+            const btn = document.getElementById('btn-push-toggle');
+            if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+                btn.classList.add('hidden');
+                return;
+            }
+            try {
+                const reg = await navigator.serviceWorker.getRegistration();
+                if (!reg) return;
+                const sub = await reg.pushManager.getSubscription();
+                if (sub) {
+                    const check = await api('/api/push/check', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint }) });
+                    if (check.active) btn.textContent = '🔔 Notifiche Attive';
+                }
+            } catch {}
+        }
+
+        async function togglePushNotifications() {
+            if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+                return alert('Notifiche Push non supportate su questo browser.');
+            }
+            try {
+                const keyRes = await api('/api/push/vapid-public-key');
+                if (!keyRes.publicKey) return alert('Chiavi VAPID non configurate sul server.');
+
+                const reg = await navigator.serviceWorker.register('/sw.js');
+                const existing = await reg.pushManager.getSubscription();
+                if (existing) {
+                    await api('/api/push/unsubscribe', { method: 'POST', body: JSON.stringify({ endpoint: existing.endpoint }) });
+                    await existing.unsubscribe();
+                    document.getElementById('btn-push-toggle').textContent = '🔔 Attiva Notifiche';
+                    alert('Notifiche Push disattivate su questo dispositivo.');
+                    return;
+                }
+
+                const perm = await Notification.requestPermission();
+                if (perm !== 'granted') return alert('Permesso notifiche negato dal browser.');
+
+                const sub = await reg.pushManager.subscribe({
+                    userVisibleOnly: true,
+                    applicationServerKey: urlBase64ToUint8Array(keyRes.publicKey)
+                });
+                await api('/api/push/subscribe', { method: 'POST', body: JSON.stringify({ subscription: sub }) });
+                document.getElementById('btn-push-toggle').textContent = '🔔 Notifiche Attive';
+                alert('Notifiche Push attivate!');
+            } catch (err) {
+                alert('Impossibile attivare le notifiche push: assicurati che public/sw.js sia presente.');
+            }
+        }
+
+        // --- MODAL HELPER ---
+        function apriModal(titolo, htmlBody) {
+            document.getElementById('modal-title').textContent = titolo;
+            document.getElementById('modal-body').innerHTML = htmlBody;
+            document.getElementById('modal-backdrop').classList.remove('hidden');
+        }
+        function chiudiModal() {
+            document.getElementById('modal-backdrop').classList.add('hidden');
+        }
     </script>
 </body>
 </html>
