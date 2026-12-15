@@ -377,6 +377,16 @@ async function creaTabelle() {
             p256dh TEXT NOT NULL,
             auth TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS messaggi_chat (
+            id SERIAL PRIMARY KEY,
+            azienda_id INTEGER NOT NULL,
+            reparto TEXT NOT NULL,
+            utente_id INTEGER NOT NULL,
+            nome_mittente TEXT NOT NULL,
+            ruolo_mittente TEXT NOT NULL,
+            testo TEXT NOT NULL,
+            creato_il TIMESTAMPTZ DEFAULT NOW()
+        );
 
         ALTER TABLE impostazioni ADD COLUMN IF NOT EXISTS ccnl TEXT DEFAULT 'fipe';
         ALTER TABLE impostazioni ADD COLUMN IF NOT EXISTS santo_patrono TEXT DEFAULT '';
@@ -393,6 +403,7 @@ async function creaTabelle() {
         CREATE INDEX IF NOT EXISTS idx_turni_azienda_giorno ON turni(azienda_id, giorno);
         CREATE INDEX IF NOT EXISTS idx_turni_utente ON turni(utente_id);
         CREATE INDEX IF NOT EXISTS idx_push_azienda_utente ON push_subscriptions(azienda_id, utente_id);
+        CREATE INDEX IF NOT EXISTS idx_chat_azienda_reparto ON messaggi_chat(azienda_id, LOWER(reparto), id DESC);
     `;
     await pool.query(queries);
     await migraUtentiEsistenti();
@@ -510,6 +521,78 @@ async function notificaColleghiReparto(aziendaId, repartoTurno, excludeUtenteId,
         await inviaNotificaUtenti(destinatari, aziendaId, title, body, tag);
     } catch (err) {
         console.error("Errore notifica colleghi reparto:", err.message);
+    }
+}
+
+// --- HELPER CHAT DI REPARTO IN TEMPO REALE (SSE + PUSH) ---
+const chatSseClients = new Set();
+
+async function getCanaliChatUtente(user, aziendaId) {
+    const repartiRes = await pool.query(
+        "SELECT nome FROM reparti WHERE azienda_id = $1 ORDER BY id ASC",
+        [Number(aziendaId)]
+    );
+    const tuttiReparti = repartiRes.rows.map(r => String(r.nome || '').trim()).filter(Boolean);
+
+    if (user.ruolo === 'manager' || user.isSuperAdmin) {
+        return tuttiReparti;
+    }
+
+    const compitiUtente = parseCompitiList(user.reparto);
+    if (compitiUtente.length === 0) return [];
+
+    const mappaCanonical = new Map(tuttiReparti.map(r => [r.toLowerCase(), r]));
+    const canali = [];
+    const visti = new Set();
+
+    for (const c of compitiUtente) {
+        const key = c.toLowerCase();
+        if (mappaCanonical.has(key) && !visti.has(key)) {
+            visti.add(key);
+            canali.push(mappaCanonical.get(key));
+        }
+    }
+    return canali;
+}
+
+function broadcastChatSse(aziendaId, repartoName, eventName, dataObj) {
+    const targetAzienda = Number(aziendaId);
+    const targetReparto = String(repartoName || '').trim().toLowerCase();
+    const serialized = `event: ${eventName}\ndata: ${JSON.stringify(dataObj)}\n\n`;
+
+    for (const client of chatSseClients) {
+        if (client.aziendaId === targetAzienda && (client.isManager || client.repartiSet.has(targetReparto))) {
+            try {
+                client.res.write(serialized);
+            } catch {
+                chatSseClients.delete(client);
+            }
+        }
+    }
+}
+
+async function notificaNuovoMessaggioChat(aziendaId, repartoCanonical, mittenteId, nomeMittente, testo) {
+    try {
+        const target = repartoCanonical.toLowerCase();
+        const res = await pool.query(
+            "SELECT id, ruolo, reparto FROM utenti WHERE azienda_id = $1 AND id != $2",
+            [Number(aziendaId), Number(mittenteId)]
+        );
+        const destinatari = res.rows
+            .filter(u => u.ruolo === 'manager' || parseCompitiList(u.reparto).map(c => c.toLowerCase()).includes(target))
+            .map(u => u.id);
+
+        if (destinatari.length === 0) return;
+        const anteprima = testo.length > 100 ? `${testo.slice(0, 97)}...` : testo;
+        await inviaNotificaUtenti(
+            destinatari,
+            aziendaId,
+            `💬 Chat ${repartoCanonical}`,
+            `${nomeMittente}: ${anteprima}`,
+            `chat-${target}`
+        );
+    } catch (err) {
+        console.error("Errore notifica push chat:", err.message);
     }
 }
 
@@ -1092,6 +1175,143 @@ app.post('/api/push/unsubscribe', async (req, res) => {
     }
 });
 
+// --- API CHAT DI REPARTO IN TEMPO REALE ---
+app.get('/api/chat/canali', async (req, res) => {
+    try {
+        if (!req.azienda_id) return res.json({ canali: [] });
+        const canali = await getCanaliChatUtente(req.user, req.azienda_id);
+        res.json({ canali });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.get('/api/chat/stream', async (req, res) => {
+    try {
+        if (!req.azienda_id) return res.status(403).end();
+
+        const canali = await getCanaliChatUtente(req.user, req.azienda_id);
+        const isManager = req.user.ruolo === 'manager' || req.user.isSuperAdmin;
+
+        res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache, no-transform');
+        res.setHeader('Connection', 'keep-alive');
+        res.setHeader('X-Accel-Buffering', 'no');
+        if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+        const clientEntry = {
+            res,
+            aziendaId: Number(req.azienda_id),
+            userId: Number(req.user.id),
+            isManager,
+            repartiSet: new Set(canali.map(c => c.toLowerCase()))
+        };
+        chatSseClients.add(clientEntry);
+
+        res.write(`event: connected\ndata: ${JSON.stringify({ ok: true })}\n\n`);
+
+        const heartbeat = setInterval(() => {
+            try {
+                res.write(`: ping\n\n`);
+            } catch {
+                clearInterval(heartbeat);
+                chatSseClients.delete(clientEntry);
+            }
+        }, 25000);
+
+        req.on('close', () => {
+            clearInterval(heartbeat);
+            chatSseClients.delete(clientEntry);
+        });
+    } catch {
+        res.status(500).end();
+    }
+});
+
+app.get('/api/chat/messaggi', async (req, res) => {
+    try {
+        const repartoReq = String(req.query.reparto || '').trim();
+        if (!repartoReq) return res.status(400).json({ success: false, message: "Specifica il reparto." });
+
+        const canali = await getCanaliChatUtente(req.user, req.azienda_id);
+        const canonical = canali.find(c => c.toLowerCase() === repartoReq.toLowerCase());
+        if (!canonical) {
+            return res.status(403).json({ success: false, message: "Non hai accesso alla chat di questo reparto." });
+        }
+
+        const result = await pool.query(
+            `SELECT id, reparto, utente_id, nome_mittente, ruolo_mittente, testo, creato_il
+             FROM messaggi_chat
+             WHERE azienda_id = $1 AND LOWER(reparto) = LOWER($2)
+             ORDER BY id DESC
+             LIMIT 100`,
+            [req.azienda_id, canonical]
+        );
+
+        res.json({ reparto: canonical, messaggi: result.rows.reverse() });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/api/chat/messaggi', async (req, res) => {
+    try {
+        const repartoReq = String(req.body.reparto || '').trim();
+        const testo = String(req.body.testo || '').trim();
+
+        if (!repartoReq) return res.status(400).json({ success: false, message: "Seleziona un reparto." });
+        if (!testo) return res.status(400).json({ success: false, message: "Il messaggio non può essere vuoto." });
+        if (testo.length > 1000) return res.status(400).json({ success: false, message: "Messaggio troppo lungo (massimo 1000 caratteri)." });
+
+        const canali = await getCanaliChatUtente(req.user, req.azienda_id);
+        const canonical = canali.find(c => c.toLowerCase() === repartoReq.toLowerCase());
+        if (!canonical) {
+            return res.status(403).json({ success: false, message: "Non sei abilitato a scrivere in questo reparto." });
+        }
+
+        const ins = await pool.query(
+            `INSERT INTO messaggi_chat (azienda_id, reparto, utente_id, nome_mittente, ruolo_mittente, testo)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             RETURNING id, reparto, utente_id, nome_mittente, ruolo_mittente, testo, creato_il`,
+            [req.azienda_id, canonical, Number(req.user.id), req.user.nome, req.user.ruolo, testo]
+        );
+
+        const msgSalvato = ins.rows[0];
+        broadcastChatSse(req.azienda_id, canonical, 'messaggio', msgSalvato);
+        await notificaNuovoMessaggioChat(req.azienda_id, canonical, req.user.id, req.user.nome, testo);
+
+        res.json({ success: true, messaggio: msgSalvato });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.delete('/api/chat/messaggi/:id', async (req, res) => {
+    try {
+        const msgId = parseInt(req.params.id, 10);
+        if (isNaN(msgId)) return res.status(400).json({ success: false, message: "ID non valido." });
+
+        const msgRes = await pool.query(
+            "SELECT id, reparto, utente_id FROM messaggi_chat WHERE id = $1 AND azienda_id = $2",
+            [msgId, req.azienda_id]
+        );
+        if (msgRes.rows.length === 0) return res.status(404).json({ success: false, message: "Messaggio non trovato." });
+
+        const msg = msgRes.rows[0];
+        const isManagerOrSA = req.user.ruolo === 'manager' || req.user.isSuperAdmin;
+        if (!isManagerOrSA && Number(msg.utente_id) !== Number(req.user.id)) {
+            return res.status(403).json({ success: false, message: "Puoi eliminare solo i tuoi messaggi." });
+        }
+
+        await pool.query("DELETE FROM messaggi_chat WHERE id = $1 AND azienda_id = $2", [msgId, req.azienda_id]);
+        broadcastChatSse(req.azienda_id, msg.reparto, 'elimina', { id: msgId, reparto: msg.reparto });
+
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 // --- API SUPER ADMIN ---
 app.get('/api/superadmin/aziende', async (req, res) => {
     if (!req.user.isSuperAdmin) return res.status(403).json({ error: "Accesso negato." });
@@ -1203,6 +1423,7 @@ app.put('/api/superadmin/aziende/:id/codice', async (req, res) => {
         await client.query("UPDATE veicoli SET azienda_id = $1 WHERE azienda_id = $2", [nuovoCodice, vecchioCodice]);
         await client.query("UPDATE turni SET azienda_id = $1 WHERE azienda_id = $2", [nuovoCodice, vecchioCodice]);
         await client.query("UPDATE push_subscriptions SET azienda_id = $1 WHERE azienda_id = $2", [nuovoCodice, vecchioCodice]);
+        await client.query("UPDATE messaggi_chat SET azienda_id = $1 WHERE azienda_id = $2", [nuovoCodice, vecchioCodice]);
         await client.query("SELECT setval(pg_get_serial_sequence('aziende', 'id'), COALESCE((SELECT MAX(id) FROM aziende), 1), true)");
         await client.query('COMMIT');
         res.json({ success: true });
@@ -1222,6 +1443,7 @@ app.delete('/api/superadmin/aziende/:id', async (req, res) => {
         await client.query('BEGIN');
         await client.query("DELETE FROM email_tokens WHERE utente_id IN (SELECT id FROM utenti WHERE azienda_id = $1)", [idNum]);
         await client.query("DELETE FROM push_subscriptions WHERE azienda_id = $1", [idNum]);
+        await client.query("DELETE FROM messaggi_chat WHERE azienda_id = $1", [idNum]);
         await client.query("DELETE FROM turni WHERE azienda_id = $1", [idNum]);
         await client.query("DELETE FROM veicoli WHERE azienda_id = $1", [idNum]);
         await client.query("DELETE FROM reparti WHERE azienda_id = $1", [idNum]);
@@ -1273,13 +1495,14 @@ app.post('/api/superadmin/torna', async (req, res) => {
 app.get('/api/azienda/export-gdpr', requireManager, async (req, res) => {
     try {
         const aid = req.azienda_id;
-        const [azienda, impostazioni, reparti, utenti, veicoli, turni] = await Promise.all([
+        const [azienda, impostazioni, reparti, utenti, veicoli, turni, messaggiChat] = await Promise.all([
             pool.query("SELECT * FROM aziende WHERE id = $1", [aid]),
             pool.query("SELECT * FROM impostazioni WHERE azienda_id = $1", [aid]),
             pool.query("SELECT * FROM reparti WHERE azienda_id = $1", [aid]),
             pool.query("SELECT id, nome, email, ruolo, reparto, email_verificata FROM utenti WHERE azienda_id = $1", [aid]),
             pool.query("SELECT * FROM veicoli WHERE azienda_id = $1", [aid]),
-            pool.query("SELECT * FROM turni WHERE azienda_id = $1 ORDER BY giorno ASC", [aid])
+            pool.query("SELECT * FROM turni WHERE azienda_id = $1 ORDER BY giorno ASC", [aid]),
+            pool.query("SELECT id, reparto, utente_id, nome_mittente, ruolo_mittente, testo, creato_il FROM messaggi_chat WHERE azienda_id = $1 ORDER BY id ASC", [aid])
         ]);
 
         const payload = {
@@ -1289,7 +1512,8 @@ app.get('/api/azienda/export-gdpr', requireManager, async (req, res) => {
             reparti: reparti.rows,
             utenti: utenti.rows,
             veicoli: veicoli.rows,
-            turni: turni.rows
+            turni: turni.rows,
+            messaggi_chat: messaggiChat.rows
         };
 
         res.setHeader('Content-Disposition', `attachment; filename="export_gdpr_azienda_${aid}.json"`);
@@ -1314,6 +1538,7 @@ app.delete('/api/azienda/elimina-gdpr', requireManager, async (req, res) => {
         await client.query('BEGIN');
         await client.query("DELETE FROM email_tokens WHERE utente_id IN (SELECT id FROM utenti WHERE azienda_id = $1)", [req.azienda_id]);
         await client.query("DELETE FROM push_subscriptions WHERE azienda_id = $1", [req.azienda_id]);
+        await client.query("DELETE FROM messaggi_chat WHERE azienda_id = $1", [req.azienda_id]);
         await client.query("DELETE FROM turni WHERE azienda_id = $1", [req.azienda_id]);
         await client.query("DELETE FROM veicoli WHERE azienda_id = $1", [req.azienda_id]);
         await client.query("DELETE FROM reparti WHERE azienda_id = $1", [req.azienda_id]);
@@ -1389,7 +1614,11 @@ app.put('/api/reparti/:id/veicolo', requireManager, async (req, res) => {
 
 app.delete('/api/reparti/:id', requireManager, async (req, res) => {
     try {
+        const repRes = await pool.query("SELECT nome FROM reparti WHERE id = $1 AND azienda_id = $2", [req.params.id, req.azienda_id]);
         await pool.query("DELETE FROM reparti WHERE id = $1 AND azienda_id = $2", [req.params.id, req.azienda_id]);
+        if (repRes.rows[0]?.nome) {
+            await pool.query("DELETE FROM messaggi_chat WHERE azienda_id = $1 AND LOWER(reparto) = LOWER($2)", [req.azienda_id, repRes.rows[0].nome]);
+        }
         res.json({ success: true });
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
