@@ -25,13 +25,13 @@
     <div class="container">
         <a href="/" class="back-link">← Torna al Gestionale Turni</a>
         <h1>Cookie &amp; Local Storage Policy</h1>
-        <div class="subtitle">Informativa sull'uso dei cookie e degli strumenti di archiviazione locale ai sensi dell'art. 122 D.Lgs. 196/2003 e delle Linee Guida del Garante Privacy</div>
+        <div class="subtitle">Informativa sull'uso dei cookie e degli strumenti di archiviazione locale ai sensi dell'art. 122 D.Lgs. 196/2003 e delle Linee Guida del Garante Privacy — Ultimo aggiornamento: <strong>18/12/2026</strong></div>
 
         <h2>1. Cosa sono i Cookie e gli Strumenti di Archiviazione Locale</h2>
-        <p>I cookie sono piccoli file di testo che i siti e le applicazioni web salvano nel browser dell'utente durante la navigazione. Accanto ai cookie, le moderne web app (PWA) possono utilizzare il <em>Service Worker</em> e le API del browser per gestire funzionalità tecniche come le notifiche push.</p>
+        <p>I cookie sono piccoli file di testo che i siti e le applicazioni web salvano nel browser dell'utente durante la navigazione. Accanto ai cookie, le moderne web app (PWA) possono utilizzare il <em>Local Storage</em>, il <em>Service Worker</em> e le API del browser per gestire preferenze tecniche e funzionalità come le notifiche push.</p>
 
         <h2>2. Strumenti Tecnici Utilizzati da Gestionale Turni</h2>
-        <p>Questa applicazione utilizza <strong>esclusivamente strumenti tecnici strettamente necessari</strong> all'autenticazione, alla sicurezza e all'erogazione del servizio richiesto dall'utente:</p>
+        <p>Questa applicazione utilizza <strong>esclusivamente strumenti tecnici strettamente necessari</strong> all'autenticazione, alla sicurezza, al salvataggio delle preferenze del banner e all'erogazione delle funzionalità richieste dall'utente (titolare: <strong>Giulio Borsatti</strong>, Via San Lino 7/a, 35010 Vigonza PD — <strong>g.borsatti22@gmail.com</strong>):</p>
 
         <table>
             <thead>
@@ -46,27 +46,33 @@
                 <tr>
                     <td><code>gt_session</code></td>
                     <td><span class="badge">Cookie Tecnico</span><br>HttpOnly, SameSite=Strict, Secure</td>
-                    <td>Mantiene attiva e protetta la sessione autenticazione dell'utente dopo il login, impedendo l'accesso via script lato client (protezione XSS).</td>
+                    <td>Mantiene attiva e protetta la sessione di autenticazione dell'utente dopo il login, impedendo l'accesso via script lato client (protezione XSS).</td>
                     <td>30 giorni (12 ore per amministratore) o fino al logout</td>
+                </tr>
+                <tr>
+                    <td><code>gt_cookie_consent_v1</code></td>
+                    <td><span class="badge">Local Storage Tecnico</span></td>
+                    <td>Memorizza la scelta effettuata dall'utente nel banner informativo (<em>Accetta tutti</em>, <em>Declina opzionali</em> o <em>Tralascia</em>) per non riproporre l'avviso a ogni visita.</td>
+                    <td>180 giorni (6 mesi), modificabile in qualsiasi momento dal footer</td>
                 </tr>
                 <tr>
                     <td>Service Worker (<code>/sw.js</code>) &amp; PushManager</td>
                     <td><span class="badge">Storage Tecnico PWA</span></td>
-                    <td>Gestisce l'installazione come web app e la ricezione delle notifiche push relative ai turni, attivabile solo su esplicita richiesta dell'utente.</td>
+                    <td>Gestisce l'installazione come web app e la ricezione delle notifiche push relative ai turni e alla chat, attivabile solo su esplicita richiesta dell'utente.</td>
                     <td>Fino alla disattivazione manuale da parte dell'utente</td>
                 </tr>
             </tbody>
         </table>
 
-        <h2>3. Assenza di Cookie di Profilazione e di Terze Parti</h2>
+        <h2>3. Assenza di Cookie di Profilazione e Funzionamento del Banner</h2>
         <ul>
             <li>L'applicazione <strong>non utilizza cookie di profilazione</strong>, né strumenti di tracciamento comportamentale o pubblicitario.</li>
             <li>Non sono presenti cookie analitici di terze parti né richieste verso CDN esterne: tutti i fogli di stile e le librerie per l'esportazione dei prospetti (Excel e PDF) sono ospitati direttamente sul server dell'applicazione.</li>
-            <li>In conformità alla normativa vigente, per l'installazione dei soli cookie tecnici strettamente necessari non è richiesto il preventivo consenso tramite banner.</li>
+            <li>Sebbene la normativa non richieda il consenso preventivo per i soli cookie tecnici necessari (come <code>gt_session</code>), l'applicazione mostra comunque un banner informativo chiaro con tre scelte: <strong>Accetta tutti</strong> (abilita anche le funzionalità opzionali del browser come le notifiche push), <strong>Declina opzionali</strong> oppure <strong>Tralascia ✕</strong> (equivalente al rifiuto delle funzioni opzionali, mantenendo attivi i soli strumenti tecnici strettamente necessari). La scelta è salvata per 6 mesi ed è sempre modificabile cliccando su <em>Preferenze Cookie</em> nel footer.</li>
         </ul>
 
         <h2>4. Gestione dei Cookie tramite Browser</h2>
-        <p>L'utente può comunque cancellare o bloccare i cookie in qualsiasi momento attraverso le impostazioni del proprio browser (Safari, Chrome, Firefox, Edge). La disabilitazione del cookie tecnico <code>gt_session</code> impedirà tuttavia di mantenere attivo l'accesso all'area riservata del gestionale.</p>
+        <p>L'utente può comunque cancellare o bloccare i cookie e il Local Storage in qualsiasi momento attraverso le impostazioni del proprio browser (Safari, Chrome, Firefox, Edge). La disabilitazione del cookie tecnico <code>gt_session</code> impedirà tuttavia di mantenere attivo l'accesso all'area riservata del gestionale.</p>
 
         <footer>
             <a href="/">Home</a>
