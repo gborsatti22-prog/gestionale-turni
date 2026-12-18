@@ -287,6 +287,10 @@ app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader(
+        'Content-Security-Policy',
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    );
     if (IS_PROD) {
         res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
@@ -381,10 +385,18 @@ async function creaTabelle() {
             id SERIAL PRIMARY KEY,
             azienda_id INTEGER NOT NULL,
             reparto TEXT NOT NULL,
-            utente_id INTEGER NOT NULL,
+            utente_id INTEGER,
             nome_mittente TEXT NOT NULL,
             ruolo_mittente TEXT NOT NULL,
             testo TEXT NOT NULL,
+            creato_il TIMESTAMPTZ DEFAULT NOW()
+        );
+        CREATE TABLE IF NOT EXISTS audit_log (
+            id SERIAL PRIMARY KEY,
+            attore_email TEXT NOT NULL,
+            azione TEXT NOT NULL,
+            azienda_id INTEGER,
+            dettagli TEXT,
             creato_il TIMESTAMPTZ DEFAULT NOW()
         );
 
@@ -393,6 +405,9 @@ async function creaTabelle() {
         ALTER TABLE utenti ADD COLUMN IF NOT EXISTS email TEXT;
         ALTER TABLE utenti ADD COLUMN IF NOT EXISTS email_verificata BOOLEAN DEFAULT TRUE;
         ALTER TABLE utenti ADD COLUMN IF NOT EXISTS token_version INTEGER DEFAULT 1;
+        ALTER TABLE utenti ADD COLUMN IF NOT EXISTS privacy_accettata_il TIMESTAMPTZ;
+        ALTER TABLE utenti ADD COLUMN IF NOT EXISTS termini_versione TEXT;
+        ALTER TABLE messaggi_chat ALTER COLUMN utente_id DROP NOT NULL;
 
         CREATE INDEX IF NOT EXISTS idx_impostazioni_azienda ON impostazioni(azienda_id);
         CREATE INDEX IF NOT EXISTS idx_reparti_azienda ON reparti(azienda_id);
@@ -404,6 +419,7 @@ async function creaTabelle() {
         CREATE INDEX IF NOT EXISTS idx_turni_utente ON turni(utente_id);
         CREATE INDEX IF NOT EXISTS idx_push_azienda_utente ON push_subscriptions(azienda_id, utente_id);
         CREATE INDEX IF NOT EXISTS idx_chat_azienda_reparto ON messaggi_chat(azienda_id, LOWER(reparto), id DESC);
+        CREATE INDEX IF NOT EXISTS idx_audit_log_data ON audit_log(creato_il DESC);
     `;
     await pool.query(queries);
     await migraUtentiEsistenti();
@@ -1016,11 +1032,14 @@ app.post('/api/reinvia-verifica', checkRateLimit, async (req, res) => {
     }
 });
 
+const TERMINI_VERSIONE_CORRENTE = '2026-12-18';
+
 app.post('/api/reimposta-password', checkRateLimit, async (req, res) => {
     const client = await pool.connect();
     try {
         const token = String(req.body.token || '').trim();
         const nuovaPassword = String(req.body.nuova_password || '');
+        const accettaPrivacy = req.body.accetta_privacy === true;
 
         if (!token) return res.status(400).json({ success: false, message: "Token mancante." });
         if (nuovaPassword.length < 8) return res.status(400).json({ success: false, message: "La password deve avere almeno 8 caratteri." });
@@ -1029,7 +1048,7 @@ app.post('/api/reimposta-password', checkRateLimit, async (req, res) => {
 
         await client.query('BEGIN');
         const tokRes = await client.query(
-            "SELECT id, utente_id FROM email_tokens WHERE token_hash = $1 AND scadenza > NOW() LIMIT 1",
+            "SELECT id, utente_id, tipo FROM email_tokens WHERE token_hash = $1 AND scadenza > NOW() LIMIT 1",
             [tokenHash]
         );
         if (tokRes.rows.length === 0) {
@@ -1037,7 +1056,12 @@ app.post('/api/reimposta-password', checkRateLimit, async (req, res) => {
             return res.status(400).json({ success: false, message: "Il link è scaduto o è già stato utilizzato." });
         }
 
-        const utenteId = tokRes.rows[0].utente_id;
+        const { utente_id: utenteId, tipo: tipoToken } = tokRes.rows[0];
+        if (tipoToken === 'attivazione' && !accettaPrivacy) {
+            await client.query('ROLLBACK');
+            return res.status(400).json({ success: false, message: "Devi confermare la presa visione dell'Informativa Privacy e l'accettazione dei Termini di Servizio/DPA." });
+        }
+
         const uRes = await client.query(
             "SELECT id, nome, email, ruolo, reparto, token_version, azienda_id FROM utenti WHERE id = $1 LIMIT 1",
             [utenteId]
@@ -1050,10 +1074,17 @@ app.post('/api/reimposta-password', checkRateLimit, async (req, res) => {
         const userRow = uRes.rows[0];
         const nextVersion = Number(userRow.token_version || 1) + 1;
 
-        await client.query(
-            "UPDATE utenti SET password = $1, email_verificata = TRUE, token_version = $2 WHERE id = $3",
-            [hashPassword(nuovaPassword), nextVersion, utenteId]
-        );
+        if (accettaPrivacy) {
+            await client.query(
+                "UPDATE utenti SET password = $1, email_verificata = TRUE, token_version = $2, privacy_accettata_il = NOW(), termini_versione = $3 WHERE id = $4",
+                [hashPassword(nuovaPassword), nextVersion, TERMINI_VERSIONE_CORRENTE, utenteId]
+            );
+        } else {
+            await client.query(
+                "UPDATE utenti SET password = $1, email_verificata = TRUE, token_version = $2 WHERE id = $3",
+                [hashPassword(nuovaPassword), nextVersion, utenteId]
+            );
+        }
         await client.query("DELETE FROM email_tokens WHERE utente_id = $1", [utenteId]);
         await client.query('COMMIT');
 
@@ -1535,12 +1566,31 @@ app.delete('/api/superadmin/aziende/:id', async (req, res) => {
     }
 });
 
+async function registraAuditLog(attoreEmail, azione, aziendaId = null, dettagli = '') {
+    try {
+        await pool.query(
+            "INSERT INTO audit_log (attore_email, azione, azienda_id, dettagli) VALUES ($1, $2, $3, $4)",
+            [String(attoreEmail || 'system'), String(azione), aziendaId, String(dettagli || '')]
+        );
+        await pool.query("DELETE FROM audit_log WHERE creato_il < NOW() - INTERVAL '12 months'");
+    } catch (err) {
+        console.error("⚠️ Errore scrittura audit_log:", err.message);
+    }
+}
+
 app.post('/api/superadmin/accedi-azienda/:id', async (req, res) => {
     if (!req.user.isSuperAdmin) return res.status(403).json({ error: "Accesso negato." });
     try {
         const idNum = parseInt(req.params.id, 10);
         const azRes = await pool.query("SELECT id, nome_locale FROM aziende WHERE id = $1", [idNum]);
         if (azRes.rows.length === 0) return res.json({ success: false, message: "Attività non trovata." });
+
+        await registraAuditLog(
+            SUPERADMIN_EMAIL,
+            'SUPERADMIN_ACCESSO_AZIENDA',
+            idNum,
+            `Accesso amministrativo di supporto a "${azRes.rows[0].nome_locale}"`
+        );
 
         const maxAgeMs = 12 * 60 * 60 * 1000;
         setSessionCookie(res, {
@@ -1574,7 +1624,7 @@ app.get('/api/azienda/export-gdpr', requireManager, async (req, res) => {
             pool.query("SELECT * FROM aziende WHERE id = $1", [aid]),
             pool.query("SELECT * FROM impostazioni WHERE azienda_id = $1", [aid]),
             pool.query("SELECT * FROM reparti WHERE azienda_id = $1", [aid]),
-            pool.query("SELECT id, nome, email, ruolo, reparto, email_verificata FROM utenti WHERE azienda_id = $1", [aid]),
+            pool.query("SELECT id, nome, email, ruolo, reparto, email_verificata, privacy_accettata_il, termini_versione FROM utenti WHERE azienda_id = $1", [aid]),
             pool.query("SELECT * FROM veicoli WHERE azienda_id = $1", [aid]),
             pool.query("SELECT * FROM turni WHERE azienda_id = $1 ORDER BY giorno ASC", [aid]),
             pool.query("SELECT id, reparto, utente_id, nome_mittente, ruolo_mittente, testo, creato_il FROM messaggi_chat WHERE azienda_id = $1 ORDER BY id ASC", [aid])
@@ -1838,12 +1888,33 @@ app.put('/api/utenti/:id/reparti', requireManager, async (req, res) => {
 });
 
 app.delete('/api/utenti/:id', requireManager, async (req, res) => {
+    const client = await pool.connect();
     try {
-        await pool.query("DELETE FROM email_tokens WHERE utente_id = $1", [req.params.id]);
-        await pool.query("DELETE FROM push_subscriptions WHERE utente_id = $1 AND azienda_id = $2", [req.params.id, req.azienda_id]);
-        await pool.query("DELETE FROM utenti WHERE id = $1 AND azienda_id = $2", [req.params.id, req.azienda_id]);
+        const targetId = parseInt(req.params.id, 10);
+        if (!Number.isInteger(targetId)) return res.status(400).json({ success: false, message: "ID utente non valido." });
+
+        await client.query('BEGIN');
+        await client.query("DELETE FROM email_tokens WHERE utente_id = $1", [targetId]);
+        await client.query("DELETE FROM push_subscriptions WHERE utente_id = $1 AND azienda_id = $2", [targetId, req.azienda_id]);
+        await client.query(
+            "UPDATE messaggi_chat SET utente_id = NULL, nome_mittente = 'Ex collaboratore' WHERE utente_id = $1 AND azienda_id = $2",
+            [targetId, req.azienda_id]
+        );
+        await client.query(
+            "DELETE FROM turni WHERE utente_id = $1 AND azienda_id = $2 AND stato IN ('indisponibile', 'proposta')",
+            [targetId, req.azienda_id]
+        );
+        await client.query("UPDATE turni SET sostituto_id = NULL WHERE sostituto_id = $1 AND azienda_id = $2", [targetId, req.azienda_id]);
+        await client.query("UPDATE turni SET utente_id = NULL WHERE utente_id = $1 AND azienda_id = $2", [targetId, req.azienda_id]);
+        await client.query("DELETE FROM utenti WHERE id = $1 AND azienda_id = $2", [targetId, req.azienda_id]);
+        await client.query('COMMIT');
         res.json({ success: true });
-    } catch (err) { res.status(500).json({ error: err.message }); }
+    } catch (err) {
+        await client.query('ROLLBACK');
+        res.status(500).json({ error: err.message });
+    } finally {
+        client.release();
+    }
 });
 
 // --- API VEICOLI ---
@@ -1868,19 +1939,39 @@ app.delete('/api/veicoli/:id', requireManager, async (req, res) => {
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+const MOTIVI_ASSENZA_CONSENTITI = [
+    'Ferie / Permesso',
+    'Indisponibilità personale',
+    'Riposo richiesto',
+    'Altro motivo non sanitario'
+];
+
 // --- API TURNI & SCAMBI ---
 app.get('/api/turni', async (req, res) => {
     try {
-        const query = `
-            SELECT t.*, u.nome as nome_proprietario, v.nome as nome_veicolo, s.nome as nome_sostituto
-            FROM turni t
-            LEFT JOIN utenti u ON t.utente_id = u.id
-            LEFT JOIN veicoli v ON t.veicolo_id = v.id
-            LEFT JOIN utenti s ON t.sostituto_id = s.id
-            WHERE t.azienda_id = $1
-            ORDER BY t.giorno ASC, t.orario ASC
-        `;
-        const result = await pool.query(query, [req.azienda_id]);
+        const isManagerOrSA = req.user.ruolo === 'manager' || req.user.isSuperAdmin;
+        const query = isManagerOrSA
+            ? `
+                SELECT t.*, u.nome as nome_proprietario, v.nome as nome_veicolo, s.nome as nome_sostituto
+                FROM turni t
+                LEFT JOIN utenti u ON t.utente_id = u.id
+                LEFT JOIN veicoli v ON t.veicolo_id = v.id
+                LEFT JOIN utenti s ON t.sostituto_id = s.id
+                WHERE t.azienda_id = $1
+                ORDER BY t.giorno ASC, t.orario ASC
+            `
+            : `
+                SELECT t.*, u.nome as nome_proprietario, v.nome as nome_veicolo, s.nome as nome_sostituto
+                FROM turni t
+                LEFT JOIN utenti u ON t.utente_id = u.id
+                LEFT JOIN veicoli v ON t.veicolo_id = v.id
+                LEFT JOIN utenti s ON t.sostituto_id = s.id
+                WHERE t.azienda_id = $1
+                  AND (t.stato <> 'indisponibile' OR t.utente_id = $2)
+                ORDER BY t.giorno ASC, t.orario ASC
+            `;
+        const params = isManagerOrSA ? [req.azienda_id] : [req.azienda_id, req.user.id];
+        const result = await pool.query(query, params);
         res.json(result.rows);
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -1892,6 +1983,11 @@ app.post('/api/turni', async (req, res) => {
             if (Number(utente_id) !== Number(req.user.id)) return res.status(403).json({ success: false, message: "Puoi inserire richieste solo per il tuo profilo." });
             if (!['proposta', 'indisponibile'].includes(stato)) return res.status(403).json({ success: false, message: "Operazione non consentita." });
             veicolo_id = null;
+        }
+
+        if (stato === 'indisponibile') {
+            const motivoPulito = String(orario || '').trim();
+            orario = MOTIVI_ASSENZA_CONSENTITI.includes(motivoPulito) ? motivoPulito : 'Indisponibilità personale';
         }
 
         const numSettimane = Math.min(Math.max(parseInt(ricorrenza, 10) || 1, 1), 12);
