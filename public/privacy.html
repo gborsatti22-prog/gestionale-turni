@@ -14,6 +14,7 @@
         ul { padding-left: 20px; }
         li { margin-bottom: 6px; }
         .box { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 14px 18px; margin: 16px 0; }
+        .warn-box { background: #fef3c7; border: 1px solid #f59e0b; border-radius: 8px; padding: 12px 16px; margin: 16px 0; color: #78350f; font-size: 0.92rem; }
         .back-link { display: inline-block; margin-bottom: 20px; color: #2563eb; text-decoration: none; font-weight: 600; font-size: 0.92rem; }
         .back-link:hover { text-decoration: underline; }
         footer { margin-top: 32px; padding-top: 16px; border-top: 1px solid #e5e7eb; font-size: 0.85rem; color: #6b7280; display: flex; flex-wrap: wrap; gap: 16px; }
@@ -24,13 +25,13 @@
     <div class="container">
         <a href="/" class="back-link">← Torna al Gestionale Turni</a>
         <h1>Informativa sul Trattamento dei Dati Personali</h1>
-        <div class="subtitle">Ai sensi degli artt. 13 e 14 del Regolamento (UE) 2016/679 (GDPR) — Ultimo aggiornamento: <strong>12/12/2026</strong></div>
+        <div class="subtitle">Ai sensi degli artt. 13 e 14 del Regolamento (UE) 2016/679 (GDPR) — Ultimo aggiornamento: <strong>18/12/2026</strong></div>
 
         <p>La presente informativa descrive le modalità con cui vengono raccolti e trattati i dati personali degli utenti che accedono e utilizzano l'applicazione web <strong>Gestionale Turni</strong>.</p>
 
         <h2>1. Ruoli nel Trattamento dei Dati (Titolare e Responsabile)</h2>
         <div class="box">
-            <p style="margin: 0 0 8px 0;"><strong>Gestore della Piattaforma:</strong> [GIULIO BORSATTI] — [VIGONZA / VIA SAN LINO] — Email: <strong>[g.borsatti22@gmail.com]</strong></p>
+            <p style="margin: 0 0 8px 0;"><strong>Gestore della Piattaforma:</strong> Giulio Borsatti — Via San Lino 7/a, 35010 Vigonza (PD), Italia — Email: <strong>g.borsatti22@gmail.com</strong></p>
             <p style="margin: 0;">In base all'architettura multi-tenant del servizio:</p>
             <ul style="margin-bottom: 0;">
                 <li><strong>Dati dei referenti/manager delle attività registrate:</strong> il Gestore della piattaforma agisce in qualità di <strong>Titolare del trattamento</strong>.</li>
@@ -42,38 +43,45 @@
         <ul>
             <li><strong>Dati identificativi e di contatto:</strong> nome, cognome, indirizzo email, ruolo aziendale (Manager/Titolare o Staff) e reparti/mansioni abilitate.</li>
             <li><strong>Credenziali di autenticazione e sicurezza:</strong> password cifrate mediante algoritmo crittografico irreversibile (<code>scrypt</code> con salt univoco) e token monouso temporanei per l'attivazione dell'account o il ripristino della password.</li>
-            <li><strong>Dati operativi legati alla turnazione:</strong> turni assegnati, proposte di disponibilità, segnalazioni di assenza o indisponibilità, richieste e accettazioni di scambio turno, veicoli aziendali assegnati e riepiloghi statistici delle ore lavorate.</li>
-            <li><strong>Messaggi di chat interna di reparto:</strong> testo dei messaggi inviati nelle chat di reparto, reparto di riferimento, nominativo del mittente e marca temporale, conservati per il coordinamento operativo interno e inclusi nell'esportazione/cancellazione GDPR dell'attività.</li>
-            <li><strong>Dati tecnici di sessione e notifiche push:</strong> identificativo tecnico di sessione (cookie <code>gt_session</code>) e, solo previa attivazione volontaria da parte dell'utente, endpoint e chiavi pubbliche Web Push (standard VAPID) per l'invio di notifiche sul dispositivo.</li>
+            <li><strong>Dati operativi legati alla turnazione:</strong> turni assegnati, proposte di disponibilità, segnalazioni di assenza o indisponibilità tramite categorie neutre (visibili esclusivamente al dipendente interessato e al Manager/Titolare), richieste e accettazioni di scambio turno, veicoli aziendali assegnati e riepiloghi statistici delle ore lavorate.</li>
+            <li><strong>Messaggi di chat interna di reparto:</strong> testo dei messaggi inviati nelle chat di reparto, reparto di riferimento, nominativo del mittente e marca temporale, conservati temporaneamente per il coordinamento operativo interno e inclusi nell'esportazione/cancellazione GDPR dell'attività.</li>
+            <li><strong>Dati tecnici di sessione, sicurezza e notifiche push:</strong> identificativo tecnico di sessione (cookie <code>gt_session</code>), indirizzo IP trattato temporaneamente nella memoria volatile del server per funzioni anti-abuso (rate limiting), data/ora di presa visione e accettazione dei documenti legali, registri tecnici di eventuali accessi amministrativi di supporto e — solo previa attivazione volontaria — endpoint e chiavi pubbliche Web Push (standard VAPID).</li>
         </ul>
+
+        <div class="warn-box">
+            <strong>Avvertenza sui dati particolari (Art. 9 GDPR):</strong> l'applicazione non è destinata al trattamento di categorie particolari di dati personali (es. dati relativi alla salute, diagnosi, visite mediche, opinioni politiche o sindacali). Si invitano tutti gli utenti a non inserire mai informazioni mediche o sensibili nelle segnalazioni di assenza o nella chat di reparto.
+        </div>
 
         <h2>3. Finalità e Base Giuridica del Trattamento</h2>
         <ul>
-            <li><strong>Erogazione delle funzionalità del gestionale</strong> (creazione turni, gestione reparti, scambi turno, calcolo ore): esecuzione di un servizio richiesto dall'utente o dall'attività di appartenenza (<em>art. 6, par. 1, lett. b GDPR</em>).</li>
+            <li><strong>Erogazione delle funzionalità del gestionale</strong> (creazione turni, gestione reparti, scambi turno, calcolo ore, chat di reparto): esecuzione di un servizio richiesto dall'utente o dall'attività di appartenenza (<em>art. 6, par. 1, lett. b GDPR</em>).</li>
             <li><strong>Invio di comunicazioni transazionali</strong> (attivazione account tramite link email e reset della password): esecuzione del servizio e sicurezza dell'account (<em>art. 6, par. 1, lett. b e f GDPR</em>).</li>
-            <li><strong>Sicurezza informatica e prevenzione degli abusi</strong> (protezione degli accessi, rate limiting, isolamento dei dati per singola attività): legittimo interesse del Gestore a garantire l'integrità della piattaforma (<em>art. 6, par. 1, lett. f GDPR</em>).</li>
+            <li><strong>Sicurezza informatica, tracciabilità e prevenzione degli abusi</strong> (protezione degli accessi, rate limiting, isolamento dei dati per singola attività, registrazione degli accessi amministrativi di supporto): obblighi di sicurezza del trattamento e legittimo interesse del Gestore (<em>art. 6, par. 1, lett. c e f GDPR</em>).</li>
             <li><strong>Invio di notifiche push su browser/dispositivo:</strong> consenso esplicito dell'utente espresso al momento dell'attivazione del pulsante dedicato, revocabile in qualsiasi momento (<em>art. 6, par. 1, lett. a GDPR</em>).</li>
         </ul>
 
-        <h2>4. Destinatari dei Dati e Infrastruttura Tecnica</h2>
-        <p>I dati non vengono venduti, ceduti né diffusi a terzi per scopi commerciali o pubblicitari. Per il funzionamento tecnico dell'applicazione ci si avvale dei seguenti fornitori di servizi infrastrutturali, vincolati da accordi di riservatezza e protezione dati:</p>
+        <h2>4. Destinatari dei Dati, Infrastruttura Tecnica e Trasferimenti Extra-UE</h2>
+        <p>I dati non vengono venduti, ceduti né diffusi a terzi per scopi commerciali o pubblicitari. Per il funzionamento tecnico dell'applicazione ci si avvale dei seguenti fornitori di servizi infrastrutturali, vincolati da accordi di protezione dei dati (DPA):</p>
         <ul>
-            <li><strong>Render Services, Inc.</strong> — Hosting dell'applicazione web e dell'API server.</li>
-            <li><strong>Neon, Inc.</strong> — Servizio di database relazionale PostgreSQL in cloud.</li>
-            <li><strong>Brevo (Sendinblue SAS)</strong> — Invio esclusivo di email transazionali (attivazione account e recupero password).</li>
-            <li><strong>Servizi Push dei browser (Google, Apple, Mozilla)</strong> — Utilizzati esclusivamente se l'utente attiva le notifiche push sul proprio dispositivo.</li>
+            <li><strong>Render Services, Inc.</strong> — Hosting dell'applicazione web e dell'API server (regione configurata in UE ove disponibile).</li>
+            <li><strong>Neon, Inc.</strong> — Servizio di database relazionale PostgreSQL in cloud (regione configurata in UE ove disponibile).</li>
+            <li><strong>Brevo (Sendinblue SAS, UE)</strong> — Invio esclusivo di email transazionali (attivazione account e recupero password). In caso di configurazione alternativa di emergenza (fallback SMTP), può essere utilizzato il servizio SMTP di <strong>Google Ireland Ltd. / Google LLC (Gmail)</strong>.</li>
+            <li><strong>Servizi Push dei browser (Google, Apple, Mozilla)</strong> — Utilizzati esclusivamente se l'utente attiva volontariamente le notifiche push sul proprio dispositivo.</li>
         </ul>
+        <p><strong>Trasferimenti verso Paesi terzi (art. 13, par. 1, lett. f GDPR):</strong> qualora taluni fornitori infrastrutturali o di notifica push abbiano sede negli Stati Uniti o effettuino trasferimenti di dati al di fuori dello Spazio Economico Europeo (SEE), il trasferimento avviene nel rispetto del Capo V del GDPR sulla base della decisione di adeguatezza <em>EU-US Data Privacy Framework (DPF)</em> o mediante l'adozione delle <em>Clausole Contrattuali Standard (SCC)</em> approvate dalla Commissione Europea.</p>
 
         <h2>5. Periodo di Conservazione e Strumenti Self-Service</h2>
         <ul>
-            <li>I dati dell'attività e del relativo personale sono conservati per il tempo necessario all'utilizzo del servizio da parte dell'attività stessa.</li>
-            <li>Il Manager/Titolare di ciascuna attività può in qualsiasi momento <strong>esportare l'intero archivio dati</strong> in formato JSON oppure <strong>eliminare definitivamente l'attività</strong> e tutti i dati associati (utenti, turni, reparti, veicoli, sottoscrizioni push) tramite gli appositi pulsanti nella sezione <em>Privacy &amp; Gestione Dati Aziendali</em>.</li>
-            <li>I token generati per l'attivazione dell'account o il recupero password scadono automaticamente (rispettivamente dopo 48 ore e 60 minuti) e vengono eliminati subito dopo l'utilizzo.</li>
+            <li><strong>Dati aziendali e turni:</strong> i dati dell'attività, degli utenti e dei relativi turni sono conservati per il tempo necessario all'utilizzo del servizio da parte dell'attività stessa, fino alla cancellazione da parte del Manager/Titolare.</li>
+            <li><strong>Messaggi della chat di reparto:</strong> i messaggi della chat vengono <strong>eliminati automaticamente</strong> dal sistema al cambio di mese (vengono rimossi tutti i messaggi dei mesi precedenti).</li>
+            <li><strong>Eliminazione di un singolo dipendente:</strong> quando il Manager elimina l'account di un collaboratore, le credenziali, i token, le sottoscrizioni push e le richieste/assenze personali vengono cancellati definitivamente e il nominativo nei messaggi di chat residui viene anonimizzato.</li>
+            <li><strong>Strumenti self-service GDPR:</strong> il Manager/Titolare di ciascuna attività può in qualsiasi momento <strong>esportare l'intero archivio dati</strong> in formato JSON oppure <strong>eliminare definitivamente l'attività</strong> e tutti i dati associati (utenti, turni, chat, reparti, veicoli, sottoscrizioni push) tramite la sezione <em>Privacy &amp; Gestione Dati Aziendali</em>.</li>
+            <li><strong>Token temporanei e log di sicurezza:</strong> i token di attivazione e recupero password scadono automaticamente (rispettivamente dopo 48 ore e 60 minuti) e vengono eliminati subito dopo l'utilizzo. Gli indirizzi IP usati per il rate limiting risiedono solo nella memoria volatile del server. I log tecnici di audit amministrativo sono conservati per un massimo di 12 mesi.</li>
         </ul>
 
         <h2>6. Diritti dell'Interessato</h2>
-        <p>Ai sensi degli artt. 15–22 del GDPR, ciascun interessato ha il diritto di chiedere l'accesso ai propri dati personali, la rettifica, la cancellazione, la limitazione del trattamento, la portabilità dei dati, nonché di opporsi al trattamento o revocare il consenso eventualmente prestato (ad esempio disattivando le notifiche push).</p>
-        <p>Per esercitare i propri diritti, i dipendenti possono rivolgersi al Titolare/Manager della propria attività oppure scrivere direttamente a <strong>[EMAIL DI CONTATTO]</strong>. Resta sempre salvo il diritto di proporre reclamo all'Autorità Garante per la Protezione dei Dati Personali (<a href="https://www.garanteprivacy.it" target="_blank" rel="noopener noreferrer">www.garanteprivacy.it</a>).</p>
+        <p>Ai sensi degli artt. 15–22 del GDPR, ciascun interessato ha il diritto di chiedere l'accesso ai propri dati personali, la rettifica, la cancellazione, la limitazione del trattamento, la portabilità dei dati, nonché di opporsi al trattamento o revocare il consenso eventualmente prestato (ad esempio disattivando le notifiche push o modificando le preferenze dal banner cookie).</p>
+        <p>Per esercitare i propri diritti, i dipendenti possono rivolgersi al Titolare/Manager della propria attività oppure scrivere direttamente a <strong>g.borsatti22@gmail.com</strong> (oppure per posta a Giulio Borsatti, Via San Lino 7/a, 35010 Vigonza PD). Resta sempre salvo il diritto di proporre reclamo all'Autorità Garante per la Protezione dei Dati Personali (<a href="https://www.garanteprivacy.it" target="_blank" rel="noopener noreferrer">www.garanteprivacy.it</a>).</p>
 
         <footer>
             <a href="/">Home</a>
